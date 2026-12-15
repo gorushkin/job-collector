@@ -19,7 +19,7 @@ export const searchFiltersSchema = z.object({
 
 const interval = z.number().int().positive().max(2147483647);
 
-const createSchema = z.object({
+export const createSearchSchema = z.object({
   name: z.string().trim().min(1),
   description: z.string().nullable().optional(),
   intervalSeconds: interval,
@@ -27,7 +27,7 @@ const createSchema = z.object({
   enabled: z.boolean().optional(),
 }).strict();
 
-const patchSchema = z.object({
+export const patchSearchSchema = z.object({
   name: z.string().trim().min(1).optional(),
   description: z.string().nullable().optional(),
   intervalSeconds: interval.optional(),
@@ -36,8 +36,8 @@ const patchSchema = z.object({
 }).strict();
 
 export type SearchFilters = z.output<typeof searchFiltersSchema>;
-export type CreateSearch = z.output<typeof createSchema>;
-export type PatchSearch = z.output<typeof patchSchema>;
+export type CreateSearch = z.output<typeof createSearchSchema>;
+export type PatchSearch = z.output<typeof patchSearchSchema>;
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -54,5 +54,5 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   return result.data;
 }
 
-export const parseCreateSearch = (input: unknown): CreateSearch => parse(createSchema, input);
-export const parsePatchSearch = (input: unknown): PatchSearch => parse(patchSchema, input);
+export const parseCreateSearch = (input: unknown): CreateSearch => parse(createSearchSchema, input);
+export const parsePatchSearch = (input: unknown): PatchSearch => parse(patchSearchSchema, input);

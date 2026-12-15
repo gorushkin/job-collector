@@ -105,6 +105,8 @@ API по умолчанию слушает порт `3000`; изменить е�
 
 Все запросы относятся к `http://localhost:3000/api/v1/searches`:
 
+В локальной разработке и тестовом окружении интерактивная документация доступна по [Swagger UI](http://localhost:3000/docs), а машинно-читаемая схема — по [OpenAPI JSON](http://localhost:3000/docs-json). При другом `PORT` замените `3000` на нужный порт. В production (`NODE_ENV=production`) оба адреса возвращают `404`.
+
 | Метод | Путь | Результат |
 | --- | --- | --- |
 | `POST` | `/api/v1/searches` | Создать выключенный поиск, `201` |
@@ -132,6 +134,8 @@ curl -X PATCH http://localhost:3000/api/v1/searches/ID \
 `PATCH` сохраняет неуказанные поля. Если передать `filters`, объект фильтров заменяется целиком. В нём обязателен непустой `text`; допустимы `excluded_text`, `area`, `professional_role`, массивы `search_field` (`name`, `company_name`, `description`), `experience` (`noExperience`, `between1And3`, `between3And6`, `moreThan6`), `work_format` (`ON_SITE`, `REMOTE`, `HYBRID`, `FIELD_WORK`), а также `search_period` (`0`, `1`, `3`, `7`) и `order_by` (`publication_time`). Параметры `page` и `all` не сохраняются. Неверные данные дают `400`.
 
 При удалении поиска исчезают его настройки и интервал; уже собранные вакансии останутся в общем каталоге после появления сборщика. Сейчас API не запускает сбор по расписанию.
+
+При добавлении маршрута или изменении тела запроса, ответа либо статуса обновляйте описание OpenAPI в контроллере и контрактные проверки. Схемы входа для `POST` и `PATCH` формируются из Zod-схем `search.validation.ts`; изменения этих правил проверяйте командой `pnpm --filter @job-hunter/collector-api test`. Сверку реальных HTTP-ответов с документацией выполняйте командой `pnpm --filter @job-hunter/collector-api test:db` после запуска dev-базы и задания `DATABASE_URL` (или после загрузки `.env.dev`).
 
 ## Сборка
 

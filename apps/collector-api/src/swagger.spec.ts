@@ -1,0 +1,118 @@
+import 'reflect-metadata';
+import { Module, type INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SearchesController } from './searches/searches.controller.js';
+import { SearchesService } from './searches/searches.service.js';
+import { configureSwagger } from './swagger.js';
+
+class TestModule {}
+
+Module({
+  controllers: [SearchesController],
+  providers: [{ provide: SearchesService, useValue: {} }],
+})(TestModule);
+
+const apps: INestApplication[] = [];
+
+async function createApp(environment: string): Promise<INestApplication> {
+  const app = await NestFactory.create(TestModule, { logger: false });
+  configureSwagger(app, environment);
+  await app.init();
+  apps.push(app);
+  return app;
+}
+
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((app) => app.close()));
+});
+
+describe('Swagger availability', () => {
+  it.each(['development', 'test'])('serves UI and JSON in %s', async (environment) => {
+    const app = await createApp(environment);
+    const server = app.getHttpServer();
+    const ui = await request(server).get('/docs').expect(200);
+    expect(ui.headers['content-type']).toContain('text/html');
+    const json = await request(server).get('/docs-json').expect(200);
+    expect(json.body.openapi).toMatch(/^3\./);
+  });
+
+  it('does not expose documentation in production', async () => {
+    const app = await createApp('production');
+    const server = app.getHttpServer();
+    await request(server).get('/docs').expect(404);
+    await request(server).get('/docs-json').expect(404);
+  });
+});
+
+describe('OpenAPI request bodies', () => {
+  it('uses the accepted Zod input instead of the normalized output', async () => {
+    const app = await createApp('test');
+    const { body } = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    const create = body.paths['/api/v1/searches'].post.requestBody.content['application/json'].schema;
+    const patch = body.paths['/api/v1/searches/{id}'].patch.requestBody.content['application/json'].schema;
+
+    expect(create.required).toEqual(['name', 'intervalSeconds', 'filters']);
+    expect(create.additionalProperties).toBe(false);
+    expect(create.properties.filters.required).toEqual(['text']);
+    expect(create.properties.filters.additionalProperties).toBe(false);
+    expect(create.properties.filters.properties.work_format.items.enum).toEqual([
+      'ON_SITE', 'REMOTE', 'HYBRID', 'FIELD_WORK',
+    ]);
+    expect(create.properties.filters.properties.area.pattern).toBe('^[1-9]\\d*$');
+    expect(create.properties.filters.properties.page).toBeUndefined();
+    expect(create.properties.filters.required).not.toContain('work_format');
+    expect(patch.required).toBeUndefined();
+    expect(patch.properties.filters.required).toEqual(['text']);
+  });
+});
+
+describe('OpenAPI search operations', () => {
+  it('describes methods, parameters, responses, and errors', async () => {
+    const app = await createApp('test');
+    const { body } = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    const collection = body.paths['/api/v1/searches'];
+    const item = body.paths['/api/v1/searches/{id}'];
+
+    expect(Object.keys(body.paths).sort()).toEqual(['/api/v1/searches', '/api/v1/searches/{id}']);
+    expect(Object.keys(collection).sort()).toEqual(['get', 'post']);
+    expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'patch']);
+    expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
+    expect(Object.keys(collection.get.responses)).toEqual(['200']);
+    expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
+    expect(Object.keys(item.patch.responses).sort()).toEqual(['200', '400', '404']);
+    expect(Object.keys(item.delete.responses).sort()).toEqual(['204', '400', '404']);
+
+    for (const operation of [item.get, item.patch, item.delete]) {
+      expect(operation.parameters).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
+      ]));
+    }
+
+    const created = collection.post.responses['201'].content['application/json'].schema;
+    expect(created.required).toEqual(expect.arrayContaining([
+      'id', 'name', 'description', 'enabled', 'intervalSeconds', 'filters', 'createdAt', 'updatedAt',
+    ]));
+    expect(created.properties.id.format).toBe('uuid');
+    expect(created.properties.createdAt.format).toBe('date-time');
+    expect(created.properties.filters.required).toEqual(expect.arrayContaining([
+      'text', 'search_field', 'experience', 'work_format',
+    ]));
+    expect(collection.get.responses['200'].content['application/json'].schema.type).toBe('array');
+    expect(item.delete.responses['204'].content).toBeUndefined();
+    expect(collection.post.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
+      'INVALID_SEARCH_CONFIGURATION',
+    ]);
+    for (const path of Object.values(body.paths) as Record<string, unknown>[]) {
+      for (const operation of Object.values(path) as { responses: Record<string, { content?: Record<string, { schema: unknown }> }> }[]) {
+        const successful = Object.entries(operation.responses).filter(([status]) => status.startsWith('2'));
+        expect(successful).toHaveLength(1);
+        for (const [status, response] of successful) {
+          if (status === '204') expect(response.content).toBeUndefined();
+          else expect(response.content?.['application/json']?.schema).toBeDefined();
+        }
+      }
+    }
+  });
+});
