@@ -1,9 +1,10 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
+  private readonly logger = new Logger(DatabaseService.name);
   private readonly pool: Pool;
   readonly db;
 
@@ -13,6 +14,9 @@ export class DatabaseService implements OnModuleDestroy {
       throw new Error('DATABASE_URL is required');
     }
     this.pool = new Pool({ connectionString });
+    this.pool.on('error', (error: Error) => {
+      this.logger.error('Idle PostgreSQL connection failed', error.stack);
+    });
     this.db = drizzle(this.pool);
   }
 

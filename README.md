@@ -22,14 +22,67 @@ pnpm install --frozen-lockfile
 
 ## База данных
 
-Для Collector API нужен PostgreSQL. Создайте пустую базу и задайте `DATABASE_URL` по образцу [`.env.example`](apps/collector-api/.env.example). Например, для локальной базы с пользователем и базой `job_hunter`:
+В корне есть два шаблона окружения: `.env.dev.example` для локального API с адресом БД `localhost` и `.env.prod.example` для контейнерного API с адресом БД `postgres`. Их копии `.env.dev` и `.env.prod` содержат реальные пароли, игнорируются Git и используются соответствующими Compose- и Make-командами.
+
+Для Collector API нужен PostgreSQL. Dev-база запускается в Docker, а API — через pnpm на хосте. Скопируйте пример и замените `POSTGRES_PASSWORD` и пароль в `DATABASE_URL` на одинаковое локальное значение:
 
 ```bash
-export DATABASE_URL=postgres://job_hunter:job_hunter@localhost:5432/job_hunter
-pnpm --filter @job-hunter/collector-api db:migrate
+cp .env.dev.example .env.dev
+docker compose --env-file .env.dev -f compose.dev.yaml up -d --wait postgres
 ```
 
-Миграции хранятся в `apps/collector-api/drizzle/`. После изменения схемы новую миграцию создают командой `pnpm --filter @job-hunter/collector-api db:generate`; перед запуском API её применяют командой выше. `DATABASE_URL` должен быть доступен процессу API и команде миграции.
+Порт БД доступен только на `127.0.0.1` (по умолчанию `5432`). `POSTGRES_PORT` и порт в `DATABASE_URL` должны совпадать. Файл `.env.dev` игнорируется Git. Для остановки без удаления данных:
+
+```bash
+docker compose --env-file .env.dev -f compose.dev.yaml down
+```
+
+Для применения миграций и подключения API загрузите переменные в терминал. `DATABASE_URL` должен указывать на `localhost`. В dev команда Drizzle запускается через pnpm на хосте и подключается к PostgreSQL в контейнере:
+
+```bash
+set -a
+. ./.env.dev
+set +a
+pnpm --filter @job-hunter/collector-api db:migrate
+pnpm dev:api
+```
+
+Миграции хранятся в `apps/collector-api/drizzle/`. После изменения схемы новую миграцию создают командой `pnpm --filter @job-hunter/collector-api db:generate`; перед каждым запуском API сначала применяют ожидающие миграции командой выше. `drizzle-kit push` для production-схемы не используется. При специальных символах в пароле его часть в `DATABASE_URL` нужно URL-кодировать. Изменение `POSTGRES_PASSWORD` на уже инициализированном томе не меняет пароль в самой БД.
+
+### Production в Docker Compose
+
+Скопируйте пример и задайте собственный пароль в `POSTGRES_PASSWORD` и `DATABASE_URL`. Адрес БД в production-URL — `postgres`, имя сервиса внутри закрытой Docker-сети. Файл `.env.prod` игнорируется Git.
+
+```bash
+cp .env.prod.example .env.prod
+docker compose --env-file .env.prod -f compose.prod.yaml build api migrate
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm migrate
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait --no-deps api
+docker compose --env-file .env.prod -f compose.prod.yaml ps
+```
+
+Запускайте API только после успешного завершения команды миграции; она повторяемая и применяет лишь ожидающие версии. API доступен на `http://127.0.0.1:3000/api/v1/searches` (порт хоста задаётся `API_PORT`). Порт PostgreSQL на хосте не опубликован. Для остановки с сохранением данных:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml down
+```
+
+Команды `down` здесь сохраняют именованные тома. Не используйте `down -v`, если нужны сохранённые поиски. Для обновления образа повторите сборку, поднимите БД, примените новые миграции и лишь затем пересоздайте API.
+
+### Короткие команды Make
+
+После создания `.env.dev` и `.env.prod` можно использовать [Makefile](Makefile). Он выполняет те же команды Compose и pnpm в нужном порядке:
+
+```bash
+make dev             # dev-база → миграция → API и frontend через pnpm
+make dev-db-down     # остановить dev-базу, сохранив том
+make prod-up         # остановить API → сборка → БД → миграция → API
+make prod-status
+make prod-down       # остановить prod-стек, сохранив том
+```
+
+Отдельные шаги доступны как `make dev-db-up`, `make dev-migrate`, `make dev-api`, `make prod-build`, `make prod-db-up` и `make prod-migrate`. `make help` выводит все цели. Команды проверяют наличие файла окружения и не запускаются с паролем-заглушкой из примера.
 
 ## Локальный запуск
 
