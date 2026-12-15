@@ -11,6 +11,7 @@
     "build:admin": "pnpm --filter @job-hunter/collector-admin build",
     "dev": "pnpm -r --parallel dev",
     "dev:api": "pnpm --filter @job-hunter/collector-api dev",
-    "dev:admin": "pnpm --filter @job-hunter/collector-admin dev"
+    "dev:admin": "pnpm --filter @job-hunter/collector-admin dev",
+    "test:admin": "pnpm --filter @job-hunter/collector-admin test"
   }
 }
