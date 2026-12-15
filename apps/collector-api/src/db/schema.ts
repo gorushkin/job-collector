@@ -1,4 +1,16 @@
-import { check, integer, jsonb, pgTable, text, timestamp, uuid, boolean } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { SearchFilters } from '../searches/search.validation.js';
 
@@ -17,3 +29,72 @@ export const searches = pgTable('searches', {
 ]);
 
 export type Search = typeof searches.$inferSelect;
+
+export type CollectionRunTrigger = 'manual' | 'scheduled';
+export type CollectionRunStatus = 'running' | 'success' | 'partial' | 'failed';
+
+export const vacancies = pgTable('vacancies', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  source: text('source').notNull(),
+  externalId: text('external_id').notNull(),
+  title: text('title').notNull(),
+  externalUrl: text('external_url').notNull(),
+  employerName: text('employer_name'),
+  salaryText: text('salary_text'),
+  location: text('location'),
+  firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('vacancies_source_external_id_unique').on(table.source, table.externalId),
+]);
+
+export type Vacancy = typeof vacancies.$inferSelect;
+
+export const searchVacancies = pgTable('search_vacancies', {
+  searchId: uuid('search_id')
+    .notNull()
+    .references(() => searches.id, { onDelete: 'cascade' }),
+  vacancyId: uuid('vacancy_id')
+    .notNull()
+    .references(() => vacancies.id, { onDelete: 'cascade' }),
+  firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.searchId, table.vacancyId] }),
+  index('search_vacancies_vacancy_id_idx').on(table.vacancyId),
+]);
+
+export type SearchVacancy = typeof searchVacancies.$inferSelect;
+
+export const collectionRuns = pgTable('collection_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  searchId: uuid('search_id')
+    .notNull()
+    .references(() => searches.id, { onDelete: 'cascade' }),
+  trigger: text('trigger').$type<CollectionRunTrigger>().notNull(),
+  status: text('status').$type<CollectionRunStatus>().notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  fetchedCount: integer('fetched_count').notNull().default(0),
+  insertedCount: integer('inserted_count').notNull().default(0),
+  updatedCount: integer('updated_count').notNull().default(0),
+  unchangedCount: integer('unchanged_count').notNull().default(0),
+  pagesFetched: integer('pages_fetched').notNull().default(0),
+  error: text('error'),
+}, (table) => [
+  check('collection_runs_trigger_valid', sql`${table.trigger} IN ('manual', 'scheduled')`),
+  check(
+    'collection_runs_status_valid',
+    sql`${table.status} IN ('running', 'success', 'partial', 'failed')`,
+  ),
+  check('collection_runs_fetched_count_non_negative', sql`${table.fetchedCount} >= 0`),
+  check('collection_runs_inserted_count_non_negative', sql`${table.insertedCount} >= 0`),
+  check('collection_runs_updated_count_non_negative', sql`${table.updatedCount} >= 0`),
+  check('collection_runs_unchanged_count_non_negative', sql`${table.unchangedCount} >= 0`),
+  check('collection_runs_pages_fetched_non_negative', sql`${table.pagesFetched} >= 0`),
+  index('collection_runs_search_started_idx').on(table.searchId, table.startedAt.desc()),
+]);
+
+export type CollectionRun = typeof collectionRuns.$inferSelect;

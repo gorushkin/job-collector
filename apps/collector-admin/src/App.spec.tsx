@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
 import { App } from './App';
 import { server } from './test/setup';
-import type { Search } from './searches/api';
+import type { Run, Search } from './searches/api';
 
 const exampleSearch: Search = {
   id: 'bd96d718-15f4-4ed1-9cfd-3923d379f149',
@@ -16,6 +16,7 @@ const exampleSearch: Search = {
   filters: { text: 'React', search_field: ['name'], experience: [], work_format: ['REMOTE'] },
   createdAt: '2026-12-15T10:00:00.000Z',
   updatedAt: '2026-12-15T10:00:00.000Z',
+  lastRun: null,
 };
 
 function renderApp() {
@@ -35,6 +36,7 @@ describe('search list', () => {
     expect(await screen.findByText('Frontend')).toBeInTheDocument();
     expect(screen.getByText('15 мин')).toBeInTheDocument();
     expect(screen.getByText('Выключен')).toBeInTheDocument();
+    expect(screen.getByText('Запусков не было')).toBeInTheDocument();
   });
 
   it('shows an empty state with a create action', async () => {
@@ -241,6 +243,158 @@ describe('search deletion', () => {
 
     expect(await within(screen.getByRole('alertdialog')).findByText('Ошибка API (503). Попробуйте ещё раз.')).toBeInTheDocument();
     expect(screen.getByText('Frontend')).toBeInTheDocument();
+  });
+});
+
+describe('manual runs', () => {
+  const runningRun: Run = {
+    id: 'd4a6a6cb-3e9d-4c41-b7f9-6f5c9f74a1d0',
+    searchId: exampleSearch.id,
+    trigger: 'manual',
+    status: 'running',
+    startedAt: '2026-12-15T10:05:00.000Z',
+    finishedAt: null,
+    pagesFetched: 0,
+    fetchedCount: 0,
+    insertedCount: 0,
+    updatedCount: 0,
+    unchangedCount: 0,
+    error: null,
+  };
+  const finishedRun: Run = {
+    ...runningRun,
+    status: 'success',
+    finishedAt: '2026-12-15T10:06:00.000Z',
+    pagesFetched: 2,
+    fetchedCount: 2,
+    insertedCount: 1,
+    updatedCount: 1,
+  };
+
+  it('starts a disabled search and polls the active run until completion', async () => {
+    let item = exampleSearch;
+    let startCalls = 0;
+    let runCalls = 0;
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([item])),
+      http.post('/api/v1/searches/:id/runs', ({ params }) => {
+        expect(params.id).toBe(exampleSearch.id);
+        startCalls += 1;
+        item = { ...item, lastRun: runningRun };
+        return HttpResponse.json(runningRun, { status: 202 });
+      }),
+      http.get('/api/v1/searches/:id/runs/:runId', ({ params }) => {
+        expect(params.id).toBe(exampleSearch.id);
+        expect(params.runId).toBe(runningRun.id);
+        runCalls += 1;
+        if (runCalls === 1) {
+          return HttpResponse.json(runningRun);
+        }
+        item = { ...item, lastRun: finishedRun };
+        return HttpResponse.json(finishedRun);
+      }),
+    );
+
+    renderApp();
+    await screen.findByText('Frontend');
+    await userEvent.click(screen.getByRole('button', { name: 'Искать' }));
+
+    expect(await screen.findByText('Выполняется', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Искать' })).toBeDisabled();
+    expect(screen.getByText('Выключен')).toBeInTheDocument();
+    expect(startCalls).toBe(1);
+
+    expect(await screen.findByText('Успешно', {}, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Искать' })).toBeEnabled());
+    expect(runCalls).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Добавлено: 1')).toBeInTheDocument();
+    expect(screen.getByText('Обновлено: 1')).toBeInTheDocument();
+  });
+
+  it('polls an active run loaded from the API', async () => {
+    const activeSearch = { ...exampleSearch, lastRun: runningRun };
+    let item = activeSearch;
+    let runCalls = 0;
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([item])),
+      http.get('/api/v1/searches/:id/runs/:runId', () => {
+        runCalls += 1;
+        if (runCalls === 1) {
+          return HttpResponse.json(runningRun);
+        }
+        item = { ...item, lastRun: finishedRun };
+        return HttpResponse.json(finishedRun);
+      }),
+    );
+
+    renderApp();
+    await screen.findByText('Frontend');
+    expect(screen.getByText('Выполняется')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Искать' })).toBeDisabled();
+
+    expect(await screen.findByText('Успешно', {}, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Искать' })).toBeEnabled());
+  });
+
+  it('shows the last run returned by the API', async () => {
+    const lastRun: Run = {
+      ...runningRun,
+      status: 'partial',
+      finishedAt: '2026-12-15T10:06:00.000Z',
+      pagesFetched: 2,
+      fetchedCount: 3,
+      insertedCount: 1,
+      updatedCount: 1,
+      unchangedCount: 1,
+      error: 'PAGE_LIMIT_REACHED',
+    };
+    server.use(http.get('/api/v1/searches', () =>
+      HttpResponse.json([{ ...exampleSearch, lastRun }])));
+
+    renderApp();
+    await screen.findByText('Frontend');
+
+    expect(screen.getByText('Частично')).toBeInTheDocument();
+    expect(screen.getByText(/Начало:/)).toBeInTheDocument();
+    expect(screen.getByText(/Завершение:/)).toBeInTheDocument();
+    expect(screen.getByText('Обработано: 3')).toBeInTheDocument();
+    expect(screen.getByText('Добавлено: 1')).toBeInTheDocument();
+    expect(screen.getByText('Обновлено: 1')).toBeInTheDocument();
+    expect(screen.getByText('Без изменений: 1')).toBeInTheDocument();
+    expect(screen.getByText('PAGE_LIMIT_REACHED')).toBeInTheDocument();
+  });
+
+  it('shows no success and an error when the run request is rejected', async () => {
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([exampleSearch])),
+      http.post('/api/v1/searches/:id/runs', () => HttpResponse.json({
+        message: 'Search run already in progress',
+        errorCode: 'SEARCH_RUN_IN_PROGRESS',
+      }, { status: 409 })),
+    );
+
+    renderApp();
+    await screen.findByText('Frontend');
+    await userEvent.click(screen.getByRole('button', { name: 'Искать' }));
+
+    expect(await screen.findByText('Запуск этого поиска уже выполняется.')).toBeInTheDocument();
+    expect(screen.queryByText('Успешно')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Искать' })).toBeEnabled();
+  });
+
+  it('shows a connection error when the run request fails', async () => {
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([exampleSearch])),
+      http.post('/api/v1/searches/:id/runs', () => HttpResponse.error()),
+    );
+
+    renderApp();
+    await screen.findByText('Frontend');
+    await userEvent.click(screen.getByRole('button', { name: 'Искать' }));
+
+    expect(await screen.findByText(
+      'Не удалось связаться с API. Проверьте подключение и попробуйте ещё раз.',
+    )).toBeInTheDocument();
   });
 });
 

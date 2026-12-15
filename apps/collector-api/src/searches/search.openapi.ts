@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
+import { collectionRunResponseSchema } from '../collection/run.openapi.js';
 import { createSearchSchema, patchSearchSchema } from './search.validation.js';
 
 export const searchResponseSchema = z.strictObject({
@@ -21,6 +22,7 @@ export const searchResponseSchema = z.strictObject({
   }),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  lastRun: collectionRunResponseSchema.nullable(),
 });
 
 export const searchResponseOpenApiSchema = z.toJSONSchema(searchResponseSchema, {

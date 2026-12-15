@@ -11,6 +11,9 @@ if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is required for database integration tests');
 }
 
+process.env.HH_CONNECTOR_BASE_URL ??= 'http://127.0.0.1:9';
+process.env.HH_CONNECTOR_API_KEY ??= 'search-integration-test-key';
+
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 let app: INestApplication;
 let server: ReturnType<INestApplication['getHttpServer']>;
@@ -53,6 +56,7 @@ describe('search configuration HTTP API with PostgreSQL', () => {
     expect(created.body.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(created.body.createdAt).toBeTruthy();
     expect(created.body.updatedAt).toBeTruthy();
+    expect(created.body.lastRun).toBeNull();
     expect(searchResponseSchema.safeParse(created.body).success).toBe(true);
 
     const list = await request(server).get('/api/v1/searches').expect(200);

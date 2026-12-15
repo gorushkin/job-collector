@@ -6,12 +6,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SearchesController } from './searches/searches.controller.js';
 import { SearchesService } from './searches/searches.service.js';
 import { configureSwagger } from './swagger.js';
+import { RunsController } from './collection/runs.controller.js';
+import { CollectionService } from './collection/collection.service.js';
 
 class TestModule {}
 
 Module({
-  controllers: [SearchesController],
-  providers: [{ provide: SearchesService, useValue: {} }],
+  controllers: [SearchesController, RunsController],
+  providers: [
+    { provide: SearchesService, useValue: {} },
+    { provide: CollectionService, useValue: {} },
+  ],
 })(TestModule);
 
 const apps: INestApplication[] = [];
@@ -68,38 +73,68 @@ describe('OpenAPI request bodies', () => {
   });
 });
 
-describe('OpenAPI search operations', () => {
+describe('OpenAPI operations', () => {
   it('describes methods, parameters, responses, and errors', async () => {
     const app = await createApp('test');
     const { body } = await request(app.getHttpServer()).get('/docs-json').expect(200);
     const collection = body.paths['/api/v1/searches'];
     const item = body.paths['/api/v1/searches/{id}'];
+    const runStart = body.paths['/api/v1/searches/{id}/runs'];
+    const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
 
-    expect(Object.keys(body.paths).sort()).toEqual(['/api/v1/searches', '/api/v1/searches/{id}']);
+    expect(Object.keys(body.paths).sort()).toEqual([
+      '/api/v1/searches',
+      '/api/v1/searches/{id}',
+      '/api/v1/searches/{id}/runs',
+      '/api/v1/searches/{id}/runs/{runId}',
+    ]);
     expect(Object.keys(collection).sort()).toEqual(['get', 'post']);
     expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'patch']);
+    expect(Object.keys(runStart)).toEqual(['post']);
+    expect(Object.keys(runItem)).toEqual(['get']);
     expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
     expect(Object.keys(collection.get.responses)).toEqual(['200']);
     expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
     expect(Object.keys(item.patch.responses).sort()).toEqual(['200', '400', '404']);
     expect(Object.keys(item.delete.responses).sort()).toEqual(['204', '400', '404']);
+    expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '404', '409']);
+    expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '404']);
 
     for (const operation of [item.get, item.patch, item.delete]) {
       expect(operation.parameters).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
       ]));
     }
+    expect(runStart.post.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
+    ]));
+    expect(runItem.get.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
+      expect.objectContaining({ name: 'runId', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
+    ]));
 
     const created = collection.post.responses['201'].content['application/json'].schema;
     expect(created.required).toEqual(expect.arrayContaining([
-      'id', 'name', 'description', 'enabled', 'intervalSeconds', 'filters', 'createdAt', 'updatedAt',
+      'id', 'name', 'description', 'enabled', 'intervalSeconds', 'filters', 'createdAt', 'updatedAt', 'lastRun',
     ]));
     expect(created.properties.id.format).toBe('uuid');
     expect(created.properties.createdAt.format).toBe('date-time');
+    expect(created.properties.lastRun).toBeDefined();
     expect(created.properties.filters.required).toEqual(expect.arrayContaining([
       'text', 'search_field', 'experience', 'work_format',
     ]));
     expect(collection.get.responses['200'].content['application/json'].schema.type).toBe('array');
+    const started = runStart.post.responses['202'].content['application/json'].schema;
+    expect(started.required).toEqual(expect.arrayContaining([
+      'id', 'searchId', 'trigger', 'status', 'startedAt', 'finishedAt', 'pagesFetched',
+      'fetchedCount', 'insertedCount', 'updatedCount', 'unchangedCount', 'error',
+    ]));
+    expect(started.properties.status.enum).toEqual(['running', 'success', 'partial', 'failed']);
+    expect(started.properties.trigger.enum).toEqual(['manual', 'scheduled']);
+    expect(runItem.get.responses['200'].content['application/json'].schema.properties.id.format).toBe('uuid');
+    expect(runStart.post.responses['409'].content['application/json'].schema.properties.errorCode.enum).toEqual([
+      'SEARCH_RUN_IN_PROGRESS',
+    ]);
     expect(item.delete.responses['204'].content).toBeUndefined();
     expect(collection.post.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_SEARCH_CONFIGURATION',

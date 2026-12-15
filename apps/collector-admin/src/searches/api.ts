@@ -10,6 +10,24 @@ export interface SearchFilters {
   order_by?: 'publication_time';
 }
 
+export type RunStatus = 'running' | 'success' | 'partial' | 'failed';
+export type RunTrigger = 'manual' | 'scheduled';
+
+export interface Run {
+  id: string;
+  searchId: string;
+  trigger: RunTrigger;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  pagesFetched: number;
+  fetchedCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  error: string | null;
+}
+
 export interface Search {
   id: string;
   name: string;
@@ -19,6 +37,7 @@ export interface Search {
   filters: SearchFilters;
   createdAt: string;
   updatedAt: string;
+  lastRun: Run | null;
 }
 
 export interface SearchInput {
@@ -30,6 +49,7 @@ export interface SearchInput {
 
 interface ApiErrorBody {
   message?: string;
+  errorCode?: string;
   issues?: Array<{ path: string; message: string }>;
 }
 
@@ -62,3 +82,9 @@ export const updateSearch = (id: string, input: Partial<SearchInput> | { enabled
   request<Search>(`${basePath}/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
 export const removeSearch = (id: string) =>
   request<void>(`${basePath}/${id}`, { method: 'DELETE' });
+
+export const startRun = (searchId: string) =>
+  request<Run>(`${basePath}/${searchId}/runs`, { method: 'POST' });
+
+export const getRun = (searchId: string, runId: string) =>
+  request<Run>(`${basePath}/${searchId}/runs/${runId}`);

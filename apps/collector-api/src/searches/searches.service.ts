@@ -1,14 +1,21 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
-import { searches, type Search } from '../db/schema.js';
+import {
+  collectionRuns,
+  searches,
+  type CollectionRun,
+  type Search,
+} from '../db/schema.js';
 import type { CreateSearch, PatchSearch } from './search.validation.js';
+
+export type SearchWithLastRun = Search & { lastRun: CollectionRun | null };
 
 @Injectable()
 export class SearchesService {
   constructor(private readonly database: DatabaseService) {}
 
-  async create(input: CreateSearch): Promise<Search> {
+  async create(input: CreateSearch): Promise<SearchWithLastRun> {
     const [search] = await this.database.db.insert(searches).values({
       name: input.name,
       description: input.description ?? null,
@@ -16,30 +23,54 @@ export class SearchesService {
       filters: input.filters,
       enabled: false,
     }).returning();
-    return search;
+    return { ...search, lastRun: null };
   }
 
-  async list(): Promise<Search[]> {
-    return this.database.db.select().from(searches).orderBy(searches.createdAt, searches.id);
+  async list(): Promise<SearchWithLastRun[]> {
+    const rows = await this.database.db.select().from(searches)
+      .orderBy(searches.createdAt, searches.id);
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const lastRuns = await this.database.db
+      .selectDistinctOn([collectionRuns.searchId])
+      .from(collectionRuns)
+      .where(inArray(collectionRuns.searchId, rows.map((search) => search.id)))
+      .orderBy(collectionRuns.searchId, desc(collectionRuns.startedAt), desc(collectionRuns.id));
+    const bySearch = new Map(lastRuns.map((run) => [run.searchId, run]));
+
+    return rows.map((search) => ({
+      ...search,
+      lastRun: bySearch.get(search.id) ?? null,
+    }));
   }
 
-  async get(id: string): Promise<Search> {
+  async get(id: string): Promise<SearchWithLastRun> {
     const [search] = await this.database.db.select().from(searches).where(eq(searches.id, id));
     if (!search) throw new NotFoundException('Search not found');
-    return search;
+    return { ...search, lastRun: await this.getLastRun(id) };
   }
 
-  async update(id: string, input: PatchSearch): Promise<Search> {
+  async update(id: string, input: PatchSearch): Promise<SearchWithLastRun> {
     const [search] = await this.database.db.update(searches).set({
       ...input,
       updatedAt: new Date(),
     }).where(eq(searches.id, id)).returning();
     if (!search) throw new NotFoundException('Search not found');
-    return search;
+    return { ...search, lastRun: await this.getLastRun(id) };
   }
 
   async remove(id: string): Promise<void> {
     const deleted = await this.database.db.delete(searches).where(eq(searches.id, id)).returning({ id: searches.id });
     if (deleted.length === 0) throw new NotFoundException('Search not found');
+  }
+
+  private async getLastRun(searchId: string): Promise<CollectionRun | null> {
+    const [run] = await this.database.db.select().from(collectionRuns)
+      .where(eq(collectionRuns.searchId, searchId))
+      .orderBy(desc(collectionRuns.startedAt), desc(collectionRuns.id))
+      .limit(1);
+    return run ?? null;
   }
 }

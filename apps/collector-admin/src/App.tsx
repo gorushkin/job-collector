@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
   createSearch,
+  startRun,
   listSearches,
   removeSearch,
   updateSearch,
   type Search,
   type SearchInput,
 } from './searches/api';
+import { LastRunStatus } from './searches/LastRunStatus';
 import { SearchForm } from './searches/SearchForm';
 import {
   Alert,
@@ -57,6 +59,9 @@ function getErrorMessage(error: unknown): string {
         .join(', ');
       return paths ? `Проверьте поля: ${paths}.` : 'Проверьте настройки поиска.';
     }
+    if (error.status === 409) {
+      return 'Запуск этого поиска уже выполняется.';
+    }
     return `Ошибка API (${error.status}). Попробуйте ещё раз.`;
   }
 
@@ -89,6 +94,11 @@ export function App() {
   const toggleMutation = useMutation({
     mutationFn: (search: Search) => updateSearch(search.id, { enabled: !search.enabled }),
     onSuccess: invalidateSearches,
+  });
+
+  const startRunMutation = useMutation({
+    mutationFn: (search: Search) => startRun(search.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: SEARCHES_QUERY_KEY }),
   });
 
   const deleteMutation = useMutation({
@@ -132,6 +142,16 @@ export function App() {
     }
   }
 
+  async function handleStart(search: Search) {
+    setActionError(null);
+    setNotice(null);
+    try {
+      await startRunMutation.mutateAsync(search);
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+    }
+  }
+
   async function handleDelete() {
     if (!deleteTarget) {
       return;
@@ -163,7 +183,7 @@ export function App() {
           <div>
             <h1 className="font-heading text-2xl font-semibold tracking-tight">Поиски</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Настройте запросы для будущего сбора вакансий.
+              Настройте поисковые запросы и запускайте ручной сбор вакансий.
             </p>
           </div>
           <Button onClick={openCreate}>Новый поиск</Button>
@@ -216,6 +236,7 @@ export function App() {
                   <TableHead>Название</TableHead>
                   <TableHead>Интервал</TableHead>
                   <TableHead>Состояние</TableHead>
+                  <TableHead>Последний запуск</TableHead>
                   <TableHead className="text-right">Действия</TableHead>
                 </TableRow>
               </TableHeader>
@@ -237,7 +258,20 @@ export function App() {
                         <span className="text-sm">{search.enabled ? 'Включён' : 'Выключен'}</span>
                       </div>
                     </TableCell>
+                    <TableCell>
+                      <LastRunStatus search={search} />
+                    </TableCell>
                     <TableCell className="space-x-2 text-right">
+                      <Button
+                        size="sm"
+                        disabled={
+                          search.lastRun?.status === 'running'
+                          || (startRunMutation.isPending && startRunMutation.variables?.id === search.id)
+                        }
+                        onClick={() => void handleStart(search)}
+                      >
+                        Искать
+                      </Button>
                       <Button variant="outline" size="sm" onClick={() => openEdit(search)}>
                         Изменить
                       </Button>
@@ -260,7 +294,7 @@ export function App() {
         )}
 
         <p className="text-xs text-muted-foreground">
-          Включение сохраняет настройку. Сбор по расписанию появится позже.
+          Включение сохраняет настройку для будущего сбора по расписанию. Кнопка «Искать» запускает ручной сбор сейчас.
         </p>
       </main>
 

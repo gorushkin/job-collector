@@ -1,0 +1,468 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { Module, type INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Pool } from 'pg';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CollectorConfigService } from '../config/collector-config.service.js';
+import { DatabaseService } from '../db/database.service.js';
+import { SearchesController } from '../searches/searches.controller.js';
+import { SearchesService } from '../searches/searches.service.js';
+import type { SearchFilters } from '../searches/search.validation.js';
+import { CollectionService } from './collection.service.js';
+import {
+  HhConnectorClient,
+  HhConnectorError,
+  type ConnectorPage,
+  type VacancyCard,
+} from './hh-connector.client.js';
+import { collectionRunResponseSchema } from './run.openapi.js';
+import { RunsController } from './runs.controller.js';
+
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL is required for database integration tests');
+}
+
+process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
+process.env.HH_CONNECTOR_API_KEY = 'collection-integration-test-key';
+process.env.COLLECTOR_MAX_PAGES_PER_RUN = '2';
+
+const TEST_SEARCH_PREFIX = 'Collection integration test ';
+const TEST_VACANCY_PREFIX = 'collection-it-';
+
+const fetchPage = vi.fn<(filters: SearchFilters, page: number) => Promise<ConnectorPage>>();
+const fakeConnector = { fetchPage } as unknown as HhConnectorClient;
+
+class CollectionTestModule {}
+
+Module({
+  controllers: [SearchesController, RunsController],
+  providers: [
+    DatabaseService,
+    SearchesService,
+    CollectorConfigService,
+    { provide: HhConnectorClient, useValue: fakeConnector },
+    CollectionService,
+  ],
+})(CollectionTestModule);
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+let app: INestApplication;
+let server: ReturnType<INestApplication['getHttpServer']>;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function newExternalId(): string {
+  return `${TEST_VACANCY_PREFIX}${randomUUID()}`;
+}
+
+function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
+  return {
+    id,
+    title: 'TypeScript developer',
+    url: `https://hh.ru/vacancy/${id}`,
+    employerName: 'Example',
+    salaryText: null,
+    location: null,
+    ...overrides,
+  };
+}
+
+function connectorPage(items: VacancyCard[], hasNextPage: boolean, page = 0): ConnectorPage {
+  return { items, page, hasNextPage };
+}
+
+async function createSearch(): Promise<{ id: string; enabled: boolean }> {
+  const response = await request(server).post('/api/v1/searches').send({
+    name: `${TEST_SEARCH_PREFIX}${randomUUID()}`,
+    intervalSeconds: 900,
+    filters: { text: 'TypeScript' },
+  }).expect(201);
+  return response.body as { id: string; enabled: boolean };
+}
+
+async function startRun(searchId: string): Promise<Record<string, unknown>> {
+  const response = await request(server).post(`/api/v1/searches/${searchId}/runs`).expect(202);
+  expect(collectionRunResponseSchema.safeParse(response.body).success).toBe(true);
+  return response.body as Record<string, unknown>;
+}
+
+async function waitForRun(searchId: string, runId: string): Promise<Record<string, unknown>> {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const response = await request(server).get(`/api/v1/searches/${searchId}/runs/${runId}`);
+    expect(response.status).toBe(200);
+    if (response.body.status !== 'running') {
+      expect(collectionRunResponseSchema.safeParse(response.body).success).toBe(true);
+      return response.body as Record<string, unknown>;
+    }
+    await delay(10);
+  }
+  throw new Error('Collection run did not finish in time');
+}
+
+async function waitForFetchCall(count = 1): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (fetchPage.mock.calls.length >= count) {
+      return;
+    }
+    await delay(10);
+  }
+  throw new Error('Connector was not called in time');
+}
+
+beforeAll(async () => {
+  await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
+  await pool.query('DELETE FROM vacancies WHERE external_id LIKE $1', [`${TEST_VACANCY_PREFIX}%`]);
+  app = await NestFactory.create(CollectionTestModule, { logger: false });
+  await app.init();
+  server = app.getHttpServer();
+});
+
+afterEach(async () => {
+  fetchPage.mockReset();
+  await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
+  await pool.query('DELETE FROM vacancies WHERE external_id LIKE $1', [`${TEST_VACANCY_PREFIX}%`]);
+});
+
+afterAll(async () => {
+  await app?.close();
+  await pool.end();
+});
+
+describe('manual collection runs with PostgreSQL', () => {
+  it('starts a disabled search, saves unique cards page by page and exposes lastRun', async () => {
+    const idA = newExternalId();
+    const idB = newExternalId();
+    const idC = newExternalId();
+    fetchPage
+      .mockResolvedValueOnce(connectorPage([
+        card(idA, { title: 'A', salaryText: '100' }),
+        card(idB),
+      ], true, 0))
+      .mockResolvedValueOnce(connectorPage([card(idB), card(idC)], false, 1));
+
+    const search = await createSearch();
+    expect(search.enabled).toBe(false);
+
+    const started = await startRun(search.id);
+    expect(started).toMatchObject({
+      searchId: search.id,
+      trigger: 'manual',
+      status: 'running',
+      finishedAt: null,
+      error: null,
+      pagesFetched: 0,
+      fetchedCount: 0,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 0,
+    });
+
+    const finished = await waitForRun(search.id, started.id as string);
+    expect(finished).toMatchObject({
+      id: started.id,
+      searchId: search.id,
+      trigger: 'manual',
+      status: 'success',
+      pagesFetched: 2,
+      fetchedCount: 3,
+      insertedCount: 3,
+      updatedCount: 0,
+      unchangedCount: 0,
+      error: null,
+    });
+    expect(finished.finishedAt).toEqual(expect.any(String));
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(fetchPage.mock.calls[0][1]).toBe(0);
+    expect(fetchPage.mock.calls[1][1]).toBe(1);
+
+    const vacancies = await pool.query(
+      'SELECT external_id, title, salary_text, location FROM vacancies WHERE external_id = ANY($1)',
+      [[idA, idB, idC]],
+    );
+    expect(vacancies.rows).toHaveLength(3);
+    expect(vacancies.rows.find((row) => row.external_id === idA)).toMatchObject({
+      title: 'A',
+      salary_text: '100',
+    });
+    const links = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM search_vacancies WHERE search_id = $1',
+      [search.id],
+    );
+    expect(links.rows[0].count).toBe(3);
+
+    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    expect(read.body.enabled).toBe(false);
+    expect(read.body.lastRun).toMatchObject({
+      id: started.id,
+      searchId: search.id,
+      status: 'success',
+      fetchedCount: 3,
+      insertedCount: 3,
+      updatedCount: 0,
+      unchangedCount: 0,
+      pagesFetched: 2,
+    });
+    expect(read.body.lastRun.finishedAt).toBe(finished.finishedAt);
+    expect(collectionRunResponseSchema.safeParse(read.body.lastRun).success).toBe(true);
+
+    const list = await request(server).get('/api/v1/searches').expect(200);
+    const listed = list.body.find((item: { id: string }) => item.id === search.id);
+    expect(listed).toMatchObject({
+      enabled: false,
+      lastRun: { id: started.id, status: 'success' },
+    });
+  });
+
+  it('counts unchanged and updated vacancies on repeated runs and returns the latest lastRun', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Original' })], false));
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    const before = await pool.query(
+      'SELECT updated_at, last_seen_at FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+
+    await delay(20);
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Original' })], false));
+    const second = await startRun(search.id);
+    const secondFinished = await waitForRun(search.id, second.id as string);
+    expect(secondFinished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 1,
+    });
+
+    const afterSecond = await pool.query(
+      'SELECT updated_at, last_seen_at FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(afterSecond.rows[0].updated_at).getTime())
+      .toBe(new Date(before.rows[0].updated_at).getTime());
+    expect(new Date(afterSecond.rows[0].last_seen_at).getTime())
+      .toBeGreaterThan(new Date(before.rows[0].last_seen_at).getTime());
+
+    await delay(20);
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Updated' })], false));
+    const third = await startRun(search.id);
+    const thirdFinished = await waitForRun(search.id, third.id as string);
+    expect(thirdFinished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 1,
+      unchangedCount: 0,
+    });
+
+    const afterThird = await pool.query(
+      'SELECT title, updated_at FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(afterThird.rows[0].title).toBe('Updated');
+    expect(new Date(afterThird.rows[0].updated_at).getTime())
+      .toBeGreaterThan(new Date(afterSecond.rows[0].updated_at).getTime());
+
+    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    expect(read.body.lastRun).toMatchObject({
+      id: third.id,
+      status: 'success',
+      updatedCount: 1,
+      unchangedCount: 0,
+    });
+    expect(read.body.lastRun.id).not.toBe(second.id);
+  });
+
+  it('marks the run failed when the first page cannot be fetched', async () => {
+    fetchPage.mockRejectedValueOnce(new HhConnectorError('HH_UPSTREAM_UNAVAILABLE'));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'failed',
+      pagesFetched: 0,
+      fetchedCount: 0,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 0,
+      error: 'HH_UPSTREAM_UNAVAILABLE',
+    });
+    expect(finished.finishedAt).toEqual(expect.any(String));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    const vacancies = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM vacancies WHERE external_id LIKE $1',
+      [`${TEST_VACANCY_PREFIX}%`],
+    );
+    expect(vacancies.rows[0].count).toBe(0);
+  });
+
+  it('keeps saved pages and marks a run partial when a later page fails', async () => {
+    const id = newExternalId();
+    fetchPage
+      .mockResolvedValueOnce(connectorPage([card(id)], true))
+      .mockRejectedValueOnce(new HhConnectorError('HH_CHALLENGE_REQUIRED'));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'partial',
+      pagesFetched: 1,
+      fetchedCount: 1,
+      insertedCount: 1,
+      updatedCount: 0,
+      unchangedCount: 0,
+      error: 'HH_CHALLENGE_REQUIRED',
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    const vacancy = await pool.query('SELECT id FROM vacancies WHERE external_id = $1', [id]);
+    expect(vacancy.rows).toHaveLength(1);
+    const links = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM search_vacancies WHERE search_id = $1',
+      [search.id],
+    );
+    expect(links.rows[0].count).toBe(1);
+  });
+
+  it('stops at the configured page limit with PAGE_LIMIT_REACHED', async () => {
+    const idA = newExternalId();
+    const idB = newExternalId();
+    fetchPage
+      .mockResolvedValueOnce(connectorPage([card(idA)], true, 0))
+      .mockResolvedValueOnce(connectorPage([card(idB)], true, 1));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'partial',
+      pagesFetched: 2,
+      fetchedCount: 2,
+      insertedCount: 2,
+      error: 'PAGE_LIMIT_REACHED',
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns before completion and rejects a second run while one is active', async () => {
+    const gate = deferred<ConnectorPage>();
+    fetchPage.mockImplementationOnce(() => gate.promise);
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    expect(started.status).toBe('running');
+
+    const conflict = await request(server)
+      .post(`/api/v1/searches/${search.id}/runs`)
+      .expect(409);
+    expect(conflict.body).toMatchObject({
+      errorCode: 'SEARCH_RUN_IN_PROGRESS',
+      statusCode: 409,
+    });
+    const runs = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM collection_runs WHERE search_id = $1',
+      [search.id],
+    );
+    expect(runs.rows[0].count).toBe(1);
+
+    gate.resolve(connectorPage([], false));
+    const finished = await waitForRun(search.id, started.id as string);
+    expect(finished.status).toBe('success');
+  });
+
+  it('cascades search deletion during a run and stops background work', async () => {
+    const gate = deferred<ConnectorPage>();
+    const id = newExternalId();
+    fetchPage.mockImplementationOnce(() => gate.promise);
+    const search = await createSearch();
+    const started = await startRun(search.id);
+    await waitForFetchCall(1);
+
+    await request(server).delete(`/api/v1/searches/${search.id}`).expect(204);
+    await request(server).get(`/api/v1/searches/${search.id}`).expect(404);
+    await request(server)
+      .get(`/api/v1/searches/${search.id}/runs/${started.id as string}`)
+      .expect(404);
+
+    gate.resolve(connectorPage([card(id)], true));
+    await delay(200);
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    const vacancy = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(vacancy.rows[0].count).toBe(0);
+  });
+
+  it('returns 400 and 404 for invalid or unknown run references', async () => {
+    const missingId = '00000000-0000-4000-8000-000000000000';
+    const search = await createSearch();
+    const other = await createSearch();
+    const otherRun = await pool.query(
+      "INSERT INTO collection_runs (search_id, trigger, status) VALUES ($1, 'manual', 'success') RETURNING id",
+      [other.id],
+    );
+
+    await request(server).post(`/api/v1/searches/${missingId}/runs`).expect(404);
+    await request(server).post('/api/v1/searches/invalid-id/runs').expect(400);
+    await request(server)
+      .get(`/api/v1/searches/${search.id}/runs/invalid-id`)
+      .expect(400);
+    await request(server)
+      .get(`/api/v1/searches/${search.id}/runs/${missingId}`)
+      .expect(404);
+    await request(server)
+      .get(`/api/v1/searches/${search.id}/runs/${otherRun.rows[0].id as string}`)
+      .expect(404);
+  });
+
+  it('marks runs left running by a previous process as failed on startup', async () => {
+    const search = await createSearch();
+    const inserted = await pool.query(
+      "INSERT INTO collection_runs (search_id, trigger, status) VALUES ($1, 'manual', 'running') RETURNING id",
+      [search.id],
+    );
+    const runId = inserted.rows[0].id as string;
+
+    const secondApp = await NestFactory.create(CollectionTestModule, { logger: false });
+    await secondApp.init();
+    await secondApp.close();
+
+    const recovered = await request(server)
+      .get(`/api/v1/searches/${search.id}/runs/${runId}`)
+      .expect(200);
+    expect(recovered.body).toMatchObject({
+      status: 'failed',
+      error: 'RUN_INTERRUPTED',
+    });
+    expect(recovered.body.finishedAt).toEqual(expect.any(String));
+
+    fetchPage.mockResolvedValueOnce(connectorPage([], false));
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+    expect(finished.status).toBe('success');
+  });
+});
