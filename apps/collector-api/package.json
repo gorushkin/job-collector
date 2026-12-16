@@ -10,7 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest run src --exclude '**/*.integration.spec.ts'",
-    "test:db": "vitest run --no-file-parallelism src/searches/searches.integration.spec.ts src/collection/collection.integration.spec.ts src/vacancies/vacancies.integration.spec.ts"
+    "test:db": "vitest run --no-file-parallelism src/searches/searches.integration.spec.ts src/collection/collection.integration.spec.ts src/vacancies/vacancies.integration.spec.ts src/interactive-search/interactive-search.integration.spec.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.0",

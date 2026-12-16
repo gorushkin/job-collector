@@ -1,0 +1,364 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { Module, type INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Pool } from 'pg';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  HhConnectorClient,
+  HhConnectorError,
+  type ConnectorPage,
+  type VacancyCard,
+} from '../collection/hh-connector.client.js';
+import { DatabaseService } from '../db/database.service.js';
+import { SearchesController } from '../searches/searches.controller.js';
+import { SearchesService } from '../searches/searches.service.js';
+import { VacanciesController } from '../vacancies/vacancies.controller.js';
+import { VacanciesService } from '../vacancies/vacancies.service.js';
+import { InteractiveSearchController } from './interactive-search.controller.js';
+import { InteractiveSearchService } from './interactive-search.service.js';
+
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL is required for database integration tests');
+}
+
+const TEST_SEARCH_PREFIX = 'Interactive search integration test ';
+const TEST_VACANCY_PREFIX = 'interactive-search-it-';
+
+const fetchPage = vi.fn<(filters: unknown, page: number) => Promise<ConnectorPage>>();
+const fakeConnector = { fetchPage } as unknown as HhConnectorClient;
+
+class InteractiveSearchTestModule {}
+
+Module({
+  controllers: [InteractiveSearchController, SearchesController, VacanciesController],
+  providers: [
+    DatabaseService,
+    InteractiveSearchService,
+    SearchesService,
+    VacanciesService,
+    { provide: HhConnectorClient, useValue: fakeConnector },
+  ],
+})(InteractiveSearchTestModule);
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+let app: INestApplication;
+let server: ReturnType<INestApplication['getHttpServer']>;
+
+function newExternalId(): string {
+  return `${TEST_VACANCY_PREFIX}${randomUUID()}`;
+}
+
+function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
+  return {
+    id,
+    title: 'TypeScript developer',
+    url: `https://hh.ru/vacancy/${id}`,
+    employerName: 'Example',
+    salaryText: null,
+    location: null,
+    publishedAt: null,
+    createdAt: null,
+    lastChangedAt: null,
+    responsesCount: null,
+    totalResponsesCount: null,
+    sourceData: null,
+    ...overrides,
+  };
+}
+
+function connectorPage(
+  items: VacancyCard[],
+  hasNextPage: boolean | null,
+  page = 0,
+): ConnectorPage {
+  return { items, page, hasNextPage };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function createSearch(): Promise<{ id: string; enabled: boolean; lastRun: null }> {
+  const response = await request(server).post('/api/v1/searches').send({
+    name: `${TEST_SEARCH_PREFIX}${randomUUID()}`,
+    intervalSeconds: 900,
+    filters: { text: 'TypeScript' },
+  }).expect(201);
+  return response.body as { id: string; enabled: boolean; lastRun: null };
+}
+
+async function catalogContains(externalIds: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const response = await request(server)
+      .get(`/api/v1/vacancies?page=${page}&limit=100`)
+      .expect(200);
+    totalPages = response.body.total > 0 ? Math.ceil(response.body.total / 100) : 0;
+    for (const item of response.body.items as Array<{ externalId: string }>) {
+      if (externalIds.includes(item.externalId)) {
+        found.add(item.externalId);
+      }
+    }
+    page += 1;
+  } while (page <= totalPages && found.size < externalIds.length);
+  return found;
+}
+
+beforeAll(async () => {
+  await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
+  await pool.query('DELETE FROM vacancies WHERE external_id LIKE $1', [`${TEST_VACANCY_PREFIX}%`]);
+  app = await NestFactory.create(InteractiveSearchTestModule, { logger: false });
+  await app.init();
+  server = app.getHttpServer();
+});
+
+afterEach(async () => {
+  fetchPage.mockReset();
+  await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
+  await pool.query(
+    'DELETE FROM vacancies WHERE external_id LIKE $1',
+    [`${TEST_VACANCY_PREFIX}%`],
+  );
+});
+
+afterAll(async () => {
+  await app?.close();
+  await pool.end();
+});
+
+describe('interactive search with PostgreSQL', () => {
+  it('returns one connector page, deduplicates cards and stores them in the catalog', async () => {
+    const search = await createSearch();
+    const idA = newExternalId();
+    const idB = newExternalId();
+    fetchPage.mockResolvedValueOnce(connectorPage([
+      card(idA, { title: 'A' }),
+      card(idB, { title: 'B', salaryText: '100' }),
+      card(idA, { title: 'Duplicate A' }),
+    ], true, 1));
+
+    const response = await request(server).post('/api/v1/search').send({
+      filters: {
+        text: ' TypeScript ',
+        search_field: ['name', 'name'],
+        work_format: ['REMOTE', 'REMOTE'],
+      },
+      page: 2,
+    }).expect(200);
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(fetchPage).toHaveBeenCalledWith({
+      text: 'TypeScript',
+      search_field: ['name'],
+      experience: [],
+      work_format: ['REMOTE'],
+    }, 1);
+    expect(response.body).toMatchObject({
+      page: 2,
+      hasNextPage: true,
+    });
+    expect(response.body.items).toHaveLength(2);
+    expect(response.body.items.map((item: { externalId: string }) => item.externalId))
+      .toEqual([idA, idB]);
+    expect(response.body.items[0]).toMatchObject({
+      source: 'hh',
+      externalId: idA,
+      title: 'A',
+      employerName: 'Example',
+      salaryText: null,
+      location: null,
+      publishedAt: null,
+      sourceCreatedAt: null,
+      lastChangedAt: null,
+      responsesCount: null,
+      totalResponsesCount: null,
+    });
+    expect(response.body.items[0]).not.toHaveProperty('sourceData');
+
+    expect(await catalogContains([idA, idB])).toEqual(new Set([idA, idB]));
+
+    const runs = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM collection_runs WHERE search_id = $1',
+      [search.id],
+    );
+    expect(runs.rows[0].count).toBe(0);
+    const links = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM search_vacancies WHERE search_id = $1',
+      [search.id],
+    );
+    expect(links.rows[0].count).toBe(0);
+    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    expect(read.body).toMatchObject({ enabled: false, lastRun: null });
+  });
+
+  it('stores null optional values, accepts connector issues and unknown pagination', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce({
+      ...connectorPage([
+        card(id, {
+          title: null,
+          employerName: null,
+          salaryText: null,
+          location: null,
+          sourceData: null,
+        }),
+      ], null),
+      issues: [
+        {
+          severity: 'warning',
+          code: 'HH_FIELD_MISSING',
+          field: 'title',
+          pageUrl: 'https://hh.ru/search/vacancy?page=0',
+        },
+      ],
+      diagnostics: { summary: [] },
+    });
+
+    const response = await request(server).post('/api/v1/search').send({
+      filters: { text: 'TypeScript' },
+    }).expect(200);
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(fetchPage.mock.calls[0][1]).toBe(0);
+    expect(response.body).toMatchObject({
+      page: 1,
+      hasNextPage: null,
+    });
+    expect(response.body.items[0]).toMatchObject({
+      externalId: id,
+      title: null,
+      employerName: null,
+      salaryText: null,
+      location: null,
+    });
+    const saved = await pool.query(
+      'SELECT title, employer_name, salary_text, location FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(saved.rows[0]).toEqual({
+      title: null,
+      employer_name: null,
+      salary_text: null,
+      location: null,
+    });
+  });
+
+  it('updates changed cards without touching unchanged timestamps or stored sourceData', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { sourceData: { version: 1 } })], false),
+    );
+    await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const first = await pool.query(
+      `SELECT id, updated_at, last_seen_at, first_seen_at, source_data
+       FROM vacancies WHERE external_id = $1`,
+      [id],
+    );
+    await delay(20);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { sourceData: { version: 2 } })], false),
+    );
+    await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const second = await pool.query(
+      'SELECT updated_at, last_seen_at, source_data FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(second.rows[0].updated_at).getTime())
+      .toBe(new Date(first.rows[0].updated_at).getTime());
+    expect(new Date(second.rows[0].last_seen_at).getTime())
+      .toBeGreaterThan(new Date(first.rows[0].last_seen_at).getTime());
+    expect(second.rows[0].source_data).toEqual({ version: 1 });
+
+    await delay(20);
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, {
+        title: 'Updated',
+        responsesCount: 5,
+        sourceData: { version: 3 },
+      })], false),
+    );
+    const response = await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    expect(response.body.items[0]).toMatchObject({
+      externalId: id,
+      title: 'Updated',
+      responsesCount: 5,
+    });
+    const third = await pool.query(
+      `SELECT title, responses_count, updated_at, first_seen_at, source_data
+       FROM vacancies WHERE external_id = $1`,
+      [id],
+    );
+    expect(third.rows[0]).toMatchObject({
+      title: 'Updated',
+      responses_count: 5,
+      source_data: { version: 3 },
+    });
+    expect(new Date(third.rows[0].updated_at).getTime())
+      .toBeGreaterThan(new Date(second.rows[0].updated_at).getTime());
+    expect(new Date(third.rows[0].first_seen_at).getTime())
+      .toBe(new Date(first.rows[0].first_seen_at).getTime());
+  });
+
+  it('keeps previously saved vacancies when they are absent from a new page', async () => {
+    const idA = newExternalId();
+    const idB = newExternalId();
+    fetchPage.mockResolvedValueOnce(connectorPage([card(idA), card(idB)], false));
+    await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(idA)], false));
+    await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const saved = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM vacancies WHERE external_id = ANY($1)',
+      [[idA, idB]],
+    );
+    expect(saved.rows[0].count).toBe(2);
+  });
+
+  it.each([
+    { filters: {} },
+    { filters: { text: 'x', page: 2 } },
+    { filters: { text: 'x', all: true } },
+    { filters: { text: 'x', unknown: true } },
+    { filters: { text: 'x' }, page: 0 },
+    { filters: { text: 'x' }, unexpected: true },
+  ])('rejects invalid requests without calling the connector: %j', async (body) => {
+    const response = await request(server).post('/api/v1/search').send(body).expect(400);
+    expect(response.body).toMatchObject({
+      errorCode: 'INVALID_SEARCH_QUERY',
+    });
+    expect(response.body.issues).toEqual(expect.any(Array));
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'HH_CONNECTOR_UNAVAILABLE',
+    'HH_CONNECTOR_TIMEOUT',
+    'HH_CONNECTOR_INVALID_RESPONSE',
+    'HH_CONNECTOR_HTTP_503',
+  ])('maps connector error %s to 502 without items', async (code) => {
+    fetchPage.mockRejectedValueOnce(new HhConnectorError(code));
+
+    const response = await request(server).post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(502);
+
+    expect(response.body).toMatchObject({
+      errorCode: code,
+      statusCode: 502,
+    });
+    expect(response.body).not.toHaveProperty('items');
+  });
+});

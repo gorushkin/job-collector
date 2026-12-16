@@ -1,5 +1,8 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { App } from './App';
+import { parseSearchParams, stringifySearchParams } from './lib/searchParams';
+import { SearchPage } from './search/SearchPage';
+import { validateSearchPage } from './search/pageSearch';
 import { SearchesPage } from './searches/SearchesPage';
 import { VacanciesPage } from './vacancies/VacanciesPage';
 import { validateVacanciesSearch } from './vacancies/pageSearch';
@@ -27,9 +30,25 @@ const vacanciesRoute = createRoute({
   component: VacanciesPage,
 });
 
-export const routeTree = rootRoute.addChildren([indexRoute, searchesRoute, vacanciesRoute]);
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/search',
+  validateSearch: validateSearchPage,
+  component: SearchPage,
+});
 
-export const router = createRouter({ routeTree });
+export const routeTree = rootRoute.addChildren([
+  indexRoute,
+  searchesRoute,
+  vacanciesRoute,
+  searchRoute,
+]);
+
+export const router = createRouter({
+  routeTree,
+  parseSearch: parseSearchParams,
+  stringifySearch: stringifySearchParams,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -6,6 +6,8 @@ import { HhConnectorDiagnosticsService } from './collection/hh-connector-diagnos
 import { RunsController } from './collection/runs.controller.js';
 import { CollectorConfigService } from './config/collector-config.service.js';
 import { DatabaseService } from './db/database.service.js';
+import { InteractiveSearchController } from './interactive-search/interactive-search.controller.js';
+import { InteractiveSearchService } from './interactive-search/interactive-search.service.js';
 import { SearchesController } from './searches/searches.controller.js';
 import { SearchesService } from './searches/searches.service.js';
 import { VacanciesController } from './vacancies/vacancies.controller.js';
@@ -17,6 +19,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
     RunsController,
     VacanciesController,
     HhConnectorDiagnosticsController,
+    InteractiveSearchController,
   ],
   providers: [
     DatabaseService,
@@ -26,6 +29,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
     HhConnectorClient,
     HhConnectorDiagnosticsService,
     CollectionService,
+    InteractiveSearchService,
   ],
 })
 export class AppModule {}

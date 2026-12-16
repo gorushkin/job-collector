@@ -203,11 +203,11 @@ describe('vacancy catalog page', () => {
     expect(screen.getByRole('button', { name: 'Назад' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Вперёд' })).toBeDisabled();
     expect(screen.getByText('Страница 2 из 2')).toBeInTheDocument();
-    expect(router.state.location.search).toMatchObject({ page: 2 });
+    expect(router.state.location.href).toContain('page=2');
 
     await userEvent.click(screen.getByRole('button', { name: 'Назад' }));
     expect(await screen.findByText('First page vacancy')).toBeInTheDocument();
-    expect(router.state.location.search).toMatchObject({ page: 1 });
+    expect(router.state.location.href).toContain('page=1');
 
     await userEvent.click(screen.getByRole('button', { name: '2' }));
     expect(await screen.findByText('Second page vacancy')).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe('vacancy catalog page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'На первую страницу' }));
     expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
-    expect(router.state.location.search).toMatchObject({ page: 1 });
+    expect(router.state.location.href).toContain('page=1');
   });
 
   it('shows a window of page numbers for a long catalog', async () => {

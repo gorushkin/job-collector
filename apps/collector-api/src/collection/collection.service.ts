@@ -11,12 +11,11 @@ import { DatabaseService } from '../db/database.service.js';
 import {
   collectionRuns,
   searchVacancies,
-  vacancies,
   type CollectionRun,
-  type Vacancy,
 } from '../db/schema.js';
 import { SearchesService } from '../searches/searches.service.js';
 import type { SearchFilters } from '../searches/search.validation.js';
+import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import {
   HhConnectorClient,
   HhConnectorError,
@@ -25,56 +24,7 @@ import {
   type VacancyCard,
 } from './hh-connector.client.js';
 
-const HH_SOURCE = 'hh';
-
 class RunGoneError extends Error {}
-
-function toDate(value: string | null): Date | null {
-  return value === null ? null : new Date(value);
-}
-
-function normalizedCardValues(card: VacancyCard) {
-  return {
-    title: card.title,
-    externalUrl: card.url,
-    employerName: card.employerName,
-    salaryText: card.salaryText,
-    location: card.location,
-    publishedAt: toDate(card.publishedAt),
-    sourceCreatedAt: toDate(card.createdAt),
-    lastChangedAt: toDate(card.lastChangedAt),
-    responsesCount: card.responsesCount,
-    totalResponsesCount: card.totalResponsesCount,
-  };
-}
-
-function sameInstant(left: Date | null, right: Date | null): boolean {
-  return left === null
-    ? right === null
-    : right !== null && left.getTime() === right.getTime();
-}
-
-function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
-  const fields = normalizedCardValues(card);
-  return vacancy.title !== fields.title
-    || vacancy.externalUrl !== fields.externalUrl
-    || vacancy.employerName !== fields.employerName
-    || vacancy.salaryText !== fields.salaryText
-    || vacancy.location !== fields.location
-    || !sameInstant(vacancy.publishedAt, fields.publishedAt)
-    || !sameInstant(vacancy.sourceCreatedAt, fields.sourceCreatedAt)
-    || !sameInstant(vacancy.lastChangedAt, fields.lastChangedAt)
-    || vacancy.responsesCount !== fields.responsesCount
-    || vacancy.totalResponsesCount !== fields.totalResponsesCount;
-}
-
-function cardValues(card: VacancyCard, now: Date) {
-  return {
-    ...normalizedCardValues(card),
-    sourceData: card.sourceData,
-    lastSeenAt: now,
-  };
-}
 
 @Injectable()
 export class CollectionService implements OnModuleInit {
@@ -239,70 +189,12 @@ export class CollectionService implements OnModuleInit {
   private async savePage(runId: string, searchId: string, cards: VacancyCard[]): Promise<void> {
     await this.database.db.transaction(async (tx) => {
       const now = new Date();
-      let insertedCount = 0;
-      let updatedCount = 0;
-      let unchangedCount = 0;
+      const saved = await upsertVacancyCards(tx, cards, now);
 
-      for (const card of cards) {
-        const [existing] = await tx.select().from(vacancies).where(and(
-          eq(vacancies.source, HH_SOURCE),
-          eq(vacancies.externalId, card.id),
-        )).limit(1);
-
-        let vacancyId: string;
-
-        if (!existing) {
-          const [inserted] = await tx.insert(vacancies).values({
-            source: HH_SOURCE,
-            externalId: card.id,
-            ...cardValues(card, now),
-            firstSeenAt: now,
-            createdAt: now,
-            updatedAt: now,
-          }).onConflictDoNothing({
-            target: [vacancies.source, vacancies.externalId],
-          }).returning({ id: vacancies.id });
-
-          if (inserted) {
-            vacancyId = inserted.id;
-            insertedCount += 1;
-          } else {
-            const [current] = await tx.select().from(vacancies).where(and(
-              eq(vacancies.source, HH_SOURCE),
-              eq(vacancies.externalId, card.id),
-            )).limit(1);
-            if (!current) {
-              throw new Error(`Vacancy ${card.id} was not found after conflict`);
-            }
-            vacancyId = current.id;
-            if (cardChanged(current, card)) {
-              await tx.update(vacancies).set({
-                ...cardValues(card, now),
-                updatedAt: now,
-              }).where(eq(vacancies.id, vacancyId));
-              updatedCount += 1;
-            } else {
-              await tx.update(vacancies).set({ lastSeenAt: now }).where(eq(vacancies.id, vacancyId));
-              unchangedCount += 1;
-            }
-          }
-        } else {
-          vacancyId = existing.id;
-          if (cardChanged(existing, card)) {
-            await tx.update(vacancies).set({
-              ...cardValues(card, now),
-              updatedAt: now,
-            }).where(eq(vacancies.id, vacancyId));
-            updatedCount += 1;
-          } else {
-            await tx.update(vacancies).set({ lastSeenAt: now }).where(eq(vacancies.id, vacancyId));
-            unchangedCount += 1;
-          }
-        }
-
+      for (const vacancy of saved.items) {
         await tx.insert(searchVacancies).values({
           searchId,
-          vacancyId,
+          vacancyId: vacancy.id,
           firstSeenAt: now,
           lastSeenAt: now,
         }).onConflictDoUpdate({
@@ -313,9 +205,9 @@ export class CollectionService implements OnModuleInit {
 
       const updatedRun = await tx.update(collectionRuns).set({
         fetchedCount: sql`${collectionRuns.fetchedCount} + ${cards.length}`,
-        insertedCount: sql`${collectionRuns.insertedCount} + ${insertedCount}`,
-        updatedCount: sql`${collectionRuns.updatedCount} + ${updatedCount}`,
-        unchangedCount: sql`${collectionRuns.unchangedCount} + ${unchangedCount}`,
+        insertedCount: sql`${collectionRuns.insertedCount} + ${saved.insertedCount}`,
+        updatedCount: sql`${collectionRuns.updatedCount} + ${saved.updatedCount}`,
+        unchangedCount: sql`${collectionRuns.unchangedCount} + ${saved.unchangedCount}`,
         pagesFetched: sql`${collectionRuns.pagesFetched} + 1`,
       }).where(and(
         eq(collectionRuns.id, runId),

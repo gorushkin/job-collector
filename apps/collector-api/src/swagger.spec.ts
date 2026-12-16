@@ -12,6 +12,8 @@ import { HhConnectorDiagnosticsController } from './collection/hh-connector-diag
 import { HhConnectorDiagnosticsService } from './collection/hh-connector-diagnostics.service.js';
 import { VacanciesController } from './vacancies/vacancies.controller.js';
 import { VacanciesService } from './vacancies/vacancies.service.js';
+import { InteractiveSearchController } from './interactive-search/interactive-search.controller.js';
+import { InteractiveSearchService } from './interactive-search/interactive-search.service.js';
 
 class TestModule {}
 
@@ -21,12 +23,14 @@ Module({
     RunsController,
     VacanciesController,
     HhConnectorDiagnosticsController,
+    InteractiveSearchController,
   ],
   providers: [
     { provide: SearchesService, useValue: {} },
     { provide: CollectionService, useValue: {} },
     { provide: VacanciesService, useValue: {} },
     { provide: HhConnectorDiagnosticsService, useValue: {} },
+    { provide: InteractiveSearchService, useValue: {} },
   ],
 })(TestModule);
 
@@ -94,9 +98,11 @@ describe('OpenAPI operations', () => {
     const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
     const catalog = body.paths['/api/v1/vacancies'];
     const diagnostics = body.paths['/api/v1/hh-connector/diagnostics'];
+    const interactiveSearch = body.paths['/api/v1/search'];
 
     expect(Object.keys(body.paths).sort()).toEqual([
       '/api/v1/hh-connector/diagnostics',
+      '/api/v1/search',
       '/api/v1/searches',
       '/api/v1/searches/{id}',
       '/api/v1/searches/{id}/runs',
@@ -109,6 +115,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runItem)).toEqual(['get']);
     expect(Object.keys(catalog)).toEqual(['get']);
     expect(Object.keys(diagnostics)).toEqual(['get']);
+    expect(Object.keys(interactiveSearch)).toEqual(['post']);
     expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
     expect(Object.keys(collection.get.responses)).toEqual(['200']);
     expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
@@ -118,6 +125,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '404']);
     expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400']);
     expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '502']);
+    expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '502']);
 
     for (const operation of [item.get, item.patch, item.delete]) {
       expect(operation.parameters).toEqual(expect.arrayContaining([
@@ -198,6 +206,33 @@ describe('OpenAPI operations', () => {
     expect(diagnostics.get.responses['502'].content['application/json'].schema.required).toEqual([
       'errorCode', 'message', 'statusCode', 'error',
     ]);
+    const interactiveBody = interactiveSearch.post.requestBody.content['application/json'].schema;
+    expect(interactiveBody.required).toEqual(['filters']);
+    expect(interactiveBody.additionalProperties).toBe(false);
+    expect(interactiveBody.properties.filters.required).toEqual(['text']);
+    expect(interactiveBody.properties.filters.additionalProperties).toBe(false);
+    expect(interactiveBody.properties.filters.properties.page).toBeUndefined();
+    expect(interactiveBody.properties.filters.properties.all).toBeUndefined();
+    expect(interactiveBody.properties.page).toMatchObject({
+      type: 'integer', minimum: 1, default: 1,
+    });
+    const interactivePage = interactiveSearch.post.responses['200']
+      .content['application/json'].schema;
+    expect(interactivePage.required).toEqual(['items', 'page', 'hasNextPage']);
+    expect(interactivePage.properties.hasNextPage.nullable).toBe(true);
+    expect(interactivePage.properties.items.type).toBe('array');
+    expect(interactivePage.properties.items.items.required).toEqual(expect.arrayContaining([
+      'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
+      'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
+      'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
+      'createdAt', 'updatedAt',
+    ]));
+    expect(interactivePage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(interactivePage.properties.items.items.properties.title.nullable).toBe(true);
+    expect(interactiveSearch.post.responses['400'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['INVALID_SEARCH_QUERY']);
+    expect(interactiveSearch.post.responses['502'].content['application/json']
+      .schema.required).toEqual(['errorCode', 'message', 'statusCode', 'error']);
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_BASE_URL');
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_API_KEY');
     expect(item.delete.responses['204'].content).toBeUndefined();

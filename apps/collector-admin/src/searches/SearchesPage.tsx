@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { ApiError } from '../api/http';
+import { searchParamsFromFilters } from '../search/pageSearch';
 import {
   createSearch,
   startRun,
@@ -74,6 +76,7 @@ function formatInterval(seconds: number): string {
 
 export function SearchesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const searchesQuery = useQuery({ queryKey: SEARCHES_QUERY_KEY, queryFn: listSearches });
   const [formTarget, setFormTarget] = useState<'new' | Search | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Search | null>(null);
@@ -233,7 +236,15 @@ export function SearchesPage() {
             <TableBody>
               {searchesQuery.data.map((search) => (
                 <TableRow key={search.id}>
-                  <TableCell className="font-medium">{search.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link
+                      to="/search"
+                      search={searchParamsFromFilters(search.filters)}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      {search.name}
+                    </Link>
+                  </TableCell>
                   <TableCell>{formatInterval(search.intervalSeconds)}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
@@ -261,6 +272,16 @@ export function SearchesPage() {
                       onClick={() => void handleStart(search)}
                     >
                       Искать
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void navigate({
+                        to: '/search',
+                        search: searchParamsFromFilters(search.filters),
+                      })}
+                    >
+                      Перейти
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => openEdit(search)}>
                       Изменить
