@@ -113,11 +113,11 @@ export function VacanciesPage() {
                   <TableHead>Работодатель</TableHead>
                   <TableHead>Зарплата</TableHead>
                   <TableHead>Локация</TableHead>
-                  <TableHead>Опубликована</TableHead>
                   <TableHead>Отклики</TableHead>
                   <TableHead>Всего откликов</TableHead>
-                  <TableHead>Создана в Job Hunter</TableHead>
-                  <TableHead>Изменена у hh</TableHead>
+                  <TableHead>Опубликовано</TableHead>
+                  <TableHead>Создано</TableHead>
+                  <TableHead>Изменено</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -136,10 +136,10 @@ export function VacanciesPage() {
                     <TableCell>{vacancy.employerName ?? '—'}</TableCell>
                     <TableCell>{vacancy.salaryText ?? '—'}</TableCell>
                     <TableCell>{vacancy.location ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
                     <TableCell>{vacancy.responsesCount ?? '—'}</TableCell>
                     <TableCell>{vacancy.totalResponsesCount ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.createdAt) ?? '—'}</TableCell>
+                    <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
+                    <TableCell>{formatDateTime(vacancy.sourceCreatedAt) ?? '—'}</TableCell>
                     <TableCell>{formatDateTime(vacancy.lastChangedAt) ?? '—'}</TableCell>
                   </TableRow>
                 ))}

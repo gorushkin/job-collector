@@ -60,21 +60,34 @@ describe('vacancy catalog page', () => {
     expect(screen.getByRole('columnheader', { name: 'Работодатель' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Зарплата' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Локация' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Опубликована' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Отклики' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Всего откликов' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Создана в Job Hunter' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Изменена у hh' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Опубликовано' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Создано' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Изменено' })).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Название',
+      'Работодатель',
+      'Зарплата',
+      'Локация',
+      'Отклики',
+      'Всего откликов',
+      'Опубликовано',
+      'Создано',
+      'Изменено',
+    ]);
+    expect(screen.queryByRole('columnheader', { name: 'Создана в Job Hunter' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Впервые найдена' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Последний раз найдена' })).not.toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.getByText('100 000 ₽')).toBeInTheDocument();
     expect(screen.getByText('Москва')).toBeInTheDocument();
     expect(screen.getByText(formatDateTime(exampleVacancy.publishedAt)!)).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(exampleVacancy.sourceCreatedAt)!)).toBeInTheDocument();
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('302')).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.createdAt)!)).toBeInTheDocument();
     expect(screen.getByText(formatDateTime(exampleVacancy.lastChangedAt)!)).toBeInTheDocument();
+    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
     expect(screen.queryByText(formatDateTime(exampleVacancy.firstSeenAt)!)).not.toBeInTheDocument();
     expect(screen.queryByText(formatDateTime(exampleVacancy.lastSeenAt)!)).not.toBeInTheDocument();
     expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
@@ -109,6 +122,22 @@ describe('vacancy catalog page', () => {
 
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
     expect(screen.getAllByText('—')).toHaveLength(6);
+  });
+
+  it('shows absence markers for missing connector dates without falling back to Job Hunter time', async () => {
+    server.use(http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse({
+      items: [vacancy({
+        publishedAt: null,
+        sourceCreatedAt: null,
+        lastChangedAt: null,
+      })],
+    }))));
+
+    renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleTitle });
+
+    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
   });
 
   it('shows an empty catalog without pagination', async () => {
