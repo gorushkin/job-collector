@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
-import { App } from './App';
 import { server } from './test/setup';
+import { renderApp } from './test/renderApp';
 import type { Run, Search } from './searches/api';
 
 const exampleSearch: Search = {
@@ -19,11 +18,6 @@ const exampleSearch: Search = {
   lastRun: null,
 };
 
-function renderApp() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
-}
-
 describe('search list', () => {
   it('shows loading and then the saved searches', async () => {
     server.use(http.get('/api/v1/searches', async () => {
@@ -32,7 +26,7 @@ describe('search list', () => {
     }));
 
     renderApp();
-    expect(screen.getByRole('status')).toHaveTextContent('Загрузка поисков');
+    expect(await screen.findByRole('status')).toHaveTextContent('Загрузка поисков');
     expect(await screen.findByText('Frontend')).toBeInTheDocument();
     expect(screen.getByText('15 мин')).toBeInTheDocument();
     expect(screen.getByText('Выключен')).toBeInTheDocument();
@@ -398,4 +392,4 @@ describe('manual runs', () => {
   });
 });
 
-export { exampleSearch, renderApp };
+export { exampleSearch };

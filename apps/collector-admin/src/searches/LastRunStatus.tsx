@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDateTime } from '@/lib/date';
 import { getRun, type Run, type Search } from './api';
 
 const RUN_POLL_INTERVAL_MS = 2000;
@@ -10,16 +11,6 @@ const statusLabels: Record<Run['status'], string> = {
   partial: 'Частично',
   failed: 'Ошибка',
 };
-
-function formatDateTime(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  return new Intl.DateTimeFormat('ru-RU', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(value));
-}
 
 export function LastRunStatus({ search }: { search: Search }) {
   const queryClient = useQueryClient();

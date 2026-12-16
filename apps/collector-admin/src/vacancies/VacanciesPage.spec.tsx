@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { formatDateTime } from '@/lib/date';
+import { server } from '../test/setup';
+import { renderApp } from '../test/renderApp';
+import { VACANCIES_PAGE_SIZE, type Vacancy, type VacancyPage } from './api';
+
+const exampleVacancy: Vacancy = {
+  id: '11111111-1111-4111-8111-111111111111',
+  source: 'hh',
+  externalId: 'external-1',
+  title: 'Frontend developer',
+  externalUrl: 'https://hh.ru/vacancy/1',
+  employerName: 'Acme',
+  salaryText: '100 000 ₽',
+  location: 'Москва',
+  firstSeenAt: '2026-12-15T10:00:00.000Z',
+  lastSeenAt: '2026-12-15T11:00:00.000Z',
+  createdAt: '2026-12-15T10:00:00.000Z',
+  updatedAt: '2026-12-15T10:00:00.000Z',
+};
+
+function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
+  return { ...exampleVacancy, ...overrides };
+}
+
+function pageResponse(overrides: Partial<VacancyPage> = {}): VacancyPage {
+  return {
+    items: [exampleVacancy],
+    total: 1,
+    page: 1,
+    limit: VACANCIES_PAGE_SIZE,
+    ...overrides,
+  };
+}
+
+describe('vacancy catalog page', () => {
+  it('shows loading and then the vacancy table with links and columns', async () => {
+    server.use(http.get('/api/v1/vacancies', async () => {
+      await delay(50);
+      return HttpResponse.json(pageResponse());
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('status')).toHaveTextContent('Загрузка вакансий');
+
+    const link = await screen.findByRole('link', { name: exampleVacancy.title });
+    expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('columnheader', { name: 'Название' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Работодатель' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Зарплата' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Локация' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Впервые найдена' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Последний раз найдена' })).toBeInTheDocument();
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.getByText('100 000 ₽')).toBeInTheDocument();
+    expect(screen.getByText('Москва')).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(exampleVacancy.firstSeenAt)!)).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(exampleVacancy.lastSeenAt)!)).toBeInTheDocument();
+    expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
+  });
+
+  it('shows absence markers for nullable vacancy fields', async () => {
+    server.use(http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse({
+      items: [vacancy({ employerName: null, salaryText: null, location: null })],
+    }))));
+
+    renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleVacancy.title });
+
+    expect(screen.getAllByText('—')).toHaveLength(3);
+  });
+
+  it('shows an empty catalog without pagination', async () => {
+    server.use(http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse({
+      items: [],
+      total: 0,
+    }))));
+
+    renderApp(['/vacancies']);
+
+    expect(await screen.findByText('Каталог вакансий пуст')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Назад' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Вперёд' })).not.toBeInTheDocument();
+  });
+
+  it('distinguishes an API failure from an empty catalog and can retry', async () => {
+    let attempts = 0;
+    server.use(http.get('/api/v1/vacancies', () => {
+      attempts += 1;
+      return attempts === 1
+        ? HttpResponse.json({}, { status: 503 })
+        : HttpResponse.json(pageResponse());
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByText('Не удалось загрузить вакансии')).toBeInTheDocument();
+    expect(screen.queryByText('Каталог вакансий пуст')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByRole('link', { name: exampleVacancy.title })).toBeInTheDocument();
+    expect(attempts).toBe(2);
+  });
+
+  it('navigates forward and back, updates the URL, and disables page boundaries', async () => {
+    const requestedPages: number[] = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const url = new URL(request.url);
+      const requestedPage = Number(url.searchParams.get('page'));
+      requestedPages.push(requestedPage);
+      return HttpResponse.json({
+        items: [vacancy({
+          id: `11111111-1111-4111-8111-11111111111${requestedPage}`,
+          title: requestedPage === 1 ? 'First page vacancy' : 'Second page vacancy',
+        })],
+        total: 40,
+        page: requestedPage,
+        limit: VACANCIES_PAGE_SIZE,
+      });
+    }));
+
+    const { router } = renderApp(['/vacancies']);
+    await screen.findByText('First page vacancy');
+
+    expect(screen.getByRole('button', { name: 'Назад' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Вперёд' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '1' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Страница 1 из 2')).toBeInTheDocument();
+    expect(screen.getByText('Всего вакансий: 40')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Вперёд' }));
+    expect(await screen.findByText('Second page vacancy')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Назад' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Вперёд' })).toBeDisabled();
+    expect(screen.getByText('Страница 2 из 2')).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ page: 2 });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByText('First page vacancy')).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ page: 1 });
+
+    await userEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(await screen.findByText('Second page vacancy')).toBeInTheDocument();
+    expect(requestedPages).toEqual([1, 2, 1, 2]);
+  });
+
+  it('opens the page from the URL and treats an invalid page as the first page', async () => {
+    const requestedPages: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const url = new URL(request.url);
+      const requestedPage = url.searchParams.get('page');
+      requestedPages.push(requestedPage);
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Page ${requestedPage}` })],
+        total: 40,
+        page: Number(requestedPage),
+      }));
+    }));
+
+    const first = renderApp(['/vacancies?page=2']);
+    expect(await screen.findByText('Page 2')).toBeInTheDocument();
+    expect(screen.getByText('Страница 2 из 2')).toBeInTheDocument();
+    expect(requestedPages).toEqual(['2']);
+    first.unmount();
+
+    renderApp(['/vacancies?page=abc']);
+    expect(await screen.findByText('Page 1')).toBeInTheDocument();
+    expect(requestedPages).toEqual(['2', '1']);
+  });
+
+  it('shows an empty page beyond the catalog with an action to the first page', async () => {
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get('page'));
+      return HttpResponse.json(page === 5
+        ? pageResponse({ items: [], total: 40, page: 5 })
+        : pageResponse({ page }));
+    }));
+
+    const { router } = renderApp(['/vacancies?page=5']);
+    expect(await screen.findByText('На этой странице вакансий нет')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'На первую страницу' }));
+    expect(await screen.findByRole('link', { name: exampleVacancy.title })).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ page: 1 });
+  });
+
+  it('shows a window of page numbers for a long catalog', async () => {
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get('page'));
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Page ${page}` })],
+        total: 400,
+        page,
+      }));
+    }));
+
+    renderApp(['/vacancies?page=10']);
+    await screen.findByText('Page 10');
+
+    for (const expected of ['1', '9', '10', '11', '20']) {
+      expect(screen.getByRole('button', { name: expected })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('button', { name: '10' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('button', { name: '5' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('…')).toHaveLength(2);
+  });
+
+  it('does not open a vacancy card or request details when a row is clicked', async () => {
+    let detailRequests = 0;
+    server.use(
+      http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse())),
+      http.get('/api/v1/vacancies/:id', () => {
+        detailRequests += 1;
+        return HttpResponse.json({});
+      }),
+    );
+
+    const { router } = renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleVacancy.title });
+    await userEvent.click(screen.getByText('Acme'));
+
+    expect(router.state.location.pathname).toBe('/vacancies');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(detailRequests).toBe(0);
+  });
+});

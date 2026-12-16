@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import type { SchemaObject } from '@nestjs/swagger';
+
+export const vacancyResponseSchema = z.strictObject({
+  id: z.uuid(),
+  source: z.string(),
+  externalId: z.string(),
+  title: z.string(),
+  externalUrl: z.string(),
+  employerName: z.string().nullable(),
+  salaryText: z.string().nullable(),
+  location: z.string().nullable(),
+  firstSeenAt: z.iso.datetime(),
+  lastSeenAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const vacancyResponseOpenApiSchema = z.toJSONSchema(vacancyResponseSchema, {
+  target: 'openapi-3.0',
+}) as unknown as SchemaObject;
+
+export const vacancyPageResponseSchema = z.strictObject({
+  items: z.array(vacancyResponseSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  limit: z.number().int().min(1).max(100),
+});
+
+export const vacancyPageResponseOpenApiSchema = z.toJSONSchema(vacancyPageResponseSchema, {
+  target: 'openapi-3.0',
+}) as unknown as SchemaObject;
+
+export const catalogPageQueryOpenApiSchema: SchemaObject = {
+  type: 'integer',
+  minimum: 1,
+  default: 1,
+};
+
+export const catalogLimitQueryOpenApiSchema: SchemaObject = {
+  type: 'integer',
+  minimum: 1,
+  maximum: 100,
+  default: 20,
+};
+
+export const invalidCatalogQueryErrorOpenApiSchema: SchemaObject = {
+  type: 'object',
+  required: ['errorCode', 'message', 'issues'],
+  properties: {
+    errorCode: { type: 'string', enum: ['INVALID_CATALOG_QUERY'] },
+    message: { type: 'string' },
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'message'],
+        properties: { path: { type: 'string' }, message: { type: 'string' } },
+      },
+    },
+  },
+};

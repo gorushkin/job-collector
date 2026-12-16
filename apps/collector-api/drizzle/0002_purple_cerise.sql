@@ -1,0 +1,1 @@
+CREATE INDEX "vacancies_first_seen_at_id_idx" ON "vacancies" USING btree ("first_seen_at","id");

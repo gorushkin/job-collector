@@ -48,6 +48,7 @@ export const vacancies = pgTable('vacancies', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex('vacancies_source_external_id_unique').on(table.source, table.externalId),
+  index('vacancies_first_seen_at_id_idx').on(table.firstSeenAt, table.id),
 ]);
 
 export type Vacancy = typeof vacancies.$inferSelect;

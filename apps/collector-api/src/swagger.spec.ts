@@ -8,14 +8,17 @@ import { SearchesService } from './searches/searches.service.js';
 import { configureSwagger } from './swagger.js';
 import { RunsController } from './collection/runs.controller.js';
 import { CollectionService } from './collection/collection.service.js';
+import { VacanciesController } from './vacancies/vacancies.controller.js';
+import { VacanciesService } from './vacancies/vacancies.service.js';
 
 class TestModule {}
 
 Module({
-  controllers: [SearchesController, RunsController],
+  controllers: [SearchesController, RunsController, VacanciesController],
   providers: [
     { provide: SearchesService, useValue: {} },
     { provide: CollectionService, useValue: {} },
+    { provide: VacanciesService, useValue: {} },
   ],
 })(TestModule);
 
@@ -81,17 +84,20 @@ describe('OpenAPI operations', () => {
     const item = body.paths['/api/v1/searches/{id}'];
     const runStart = body.paths['/api/v1/searches/{id}/runs'];
     const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
+    const catalog = body.paths['/api/v1/vacancies'];
 
     expect(Object.keys(body.paths).sort()).toEqual([
       '/api/v1/searches',
       '/api/v1/searches/{id}',
       '/api/v1/searches/{id}/runs',
       '/api/v1/searches/{id}/runs/{runId}',
+      '/api/v1/vacancies',
     ]);
     expect(Object.keys(collection).sort()).toEqual(['get', 'post']);
     expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'patch']);
     expect(Object.keys(runStart)).toEqual(['post']);
     expect(Object.keys(runItem)).toEqual(['get']);
+    expect(Object.keys(catalog)).toEqual(['get']);
     expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
     expect(Object.keys(collection.get.responses)).toEqual(['200']);
     expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
@@ -99,6 +105,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(item.delete.responses).sort()).toEqual(['204', '400', '404']);
     expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '404', '409']);
     expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '404']);
+    expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400']);
 
     for (const operation of [item.get, item.patch, item.delete]) {
       expect(operation.parameters).toEqual(expect.arrayContaining([
@@ -134,6 +141,34 @@ describe('OpenAPI operations', () => {
     expect(runItem.get.responses['200'].content['application/json'].schema.properties.id.format).toBe('uuid');
     expect(runStart.post.responses['409'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'SEARCH_RUN_IN_PROGRESS',
+    ]);
+    expect(catalog.get.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: 'page',
+        in: 'query',
+        required: false,
+        schema: expect.objectContaining({ type: 'integer', minimum: 1, default: 1 }),
+      }),
+      expect.objectContaining({
+        name: 'limit',
+        in: 'query',
+        required: false,
+        schema: expect.objectContaining({ type: 'integer', minimum: 1, maximum: 100, default: 20 }),
+      }),
+    ]));
+    const catalogPage = catalog.get.responses['200'].content['application/json'].schema;
+    expect(catalogPage.required).toEqual(['items', 'total', 'page', 'limit']);
+    expect(catalogPage.properties.items.type).toBe('array');
+    expect(catalogPage.properties.items.items.required).toEqual(
+      expect.arrayContaining([
+        'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
+        'salaryText', 'location', 'firstSeenAt', 'lastSeenAt', 'createdAt', 'updatedAt',
+      ]),
+    );
+    expect(catalogPage.properties.items.items.properties.employerName.type).toBe('string');
+    expect(catalogPage.properties.items.items.properties.employerName.nullable).toBe(true);
+    expect(catalog.get.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
+      'INVALID_CATALOG_QUERY',
     ]);
     expect(item.delete.responses['204'].content).toBeUndefined();
     expect(collection.post.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([

@@ -6,12 +6,15 @@ import { CollectorConfigService } from './config/collector-config.service.js';
 import { DatabaseService } from './db/database.service.js';
 import { SearchesController } from './searches/searches.controller.js';
 import { SearchesService } from './searches/searches.service.js';
+import { VacanciesController } from './vacancies/vacancies.controller.js';
+import { VacanciesService } from './vacancies/vacancies.service.js';
 
 @Module({
-  controllers: [SearchesController, RunsController],
+  controllers: [SearchesController, RunsController, VacanciesController],
   providers: [
     DatabaseService,
     SearchesService,
+    VacanciesService,
     CollectorConfigService,
     HhConnectorClient,
     CollectionService,
