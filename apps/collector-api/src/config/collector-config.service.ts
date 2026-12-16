@@ -5,6 +5,7 @@ export const DEFAULT_MAX_PAGES_PER_RUN = 50;
 export interface CollectorConfig {
   hhConnectorBaseUrl: string;
   hhConnectorApiKey: string;
+  adminApiKey: string;
   maxPagesPerRun: number;
 }
 
@@ -29,6 +30,7 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
   }
 
   const hhConnectorApiKey = readRequired(env, 'HH_CONNECTOR_API_KEY');
+  const adminApiKey = readRequired(env, 'ADMIN_API_KEY');
 
   const rawMaxPages = env.COLLECTOR_MAX_PAGES_PER_RUN;
   const maxPagesPerRun = rawMaxPages === undefined || rawMaxPages.trim() === ''
@@ -38,7 +40,7 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
     throw new Error('COLLECTOR_MAX_PAGES_PER_RUN must be a positive integer');
   }
 
-  return { hhConnectorBaseUrl, hhConnectorApiKey, maxPagesPerRun };
+  return { hhConnectorBaseUrl, hhConnectorApiKey, adminApiKey, maxPagesPerRun };
 }
 
 @Injectable()

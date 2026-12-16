@@ -1,9 +1,27 @@
+import { useEffect } from 'react';
 import { Link, Outlet } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { ApiKeyGate } from './auth/ApiKeyGate';
+import { clearApiKey, useStoredApiKey } from './auth/apiKey';
+import { Button } from './components/ui/button';
 import { DiagnosticsDialog } from './diagnostics/DiagnosticsDialog';
 
 const navLinkClass = 'rounded-md px-3 py-1.5 text-sm transition-colors';
 
 export function App() {
+  const apiKey = useStoredApiKey();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (apiKey === null) {
+      queryClient.clear();
+    }
+  }, [apiKey, queryClient]);
+
+  if (apiKey === null) {
+    return <ApiKeyGate />;
+  }
+
   return (
     <div className="min-h-screen bg-muted/40">
       <header className="border-b bg-background">
@@ -31,6 +49,9 @@ export function App() {
               </Link>
             </nav>
             <DiagnosticsDialog />
+            <Button variant="ghost" size="sm" onClick={() => clearApiKey()}>
+              Выйти
+            </Button>
           </div>
         </div>
       </header>

@@ -26,7 +26,9 @@ import {
 } from "./search.openapi.js";
 import { parseCreateSearch, parsePatchSearch } from "./search.validation.js";
 import { SearchesService } from "./searches.service.js";
+import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
+@ApiKeyProtected()
 @Controller("api/v1/searches")
 @ApiTags("searches")
 export class SearchesController {

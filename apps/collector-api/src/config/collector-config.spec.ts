@@ -4,6 +4,7 @@ import { DEFAULT_MAX_PAGES_PER_RUN, readCollectorConfig } from './collector-conf
 const validEnv = {
   HH_CONNECTOR_BASE_URL: 'https://connector.example.test/hh-connector/',
   HH_CONNECTOR_API_KEY: 'test-key',
+  ADMIN_API_KEY: 'admin-test-key',
 };
 
 describe('collector configuration', () => {
@@ -11,6 +12,7 @@ describe('collector configuration', () => {
     expect(readCollectorConfig(validEnv)).toEqual({
       hhConnectorBaseUrl: validEnv.HH_CONNECTOR_BASE_URL,
       hhConnectorApiKey: validEnv.HH_CONNECTOR_API_KEY,
+      adminApiKey: validEnv.ADMIN_API_KEY,
       maxPagesPerRun: DEFAULT_MAX_PAGES_PER_RUN,
     });
     expect(DEFAULT_MAX_PAGES_PER_RUN).toBe(50);
@@ -25,10 +27,12 @@ describe('collector configuration', () => {
 
   it.each([
     {},
-    { HH_CONNECTOR_API_KEY: 'test-key' },
-    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test' },
-    { HH_CONNECTOR_BASE_URL: '  ', HH_CONNECTOR_API_KEY: 'test-key' },
-    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: '  ' },
+    { HH_CONNECTOR_API_KEY: 'test-key', ADMIN_API_KEY: 'admin-test-key' },
+    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', ADMIN_API_KEY: 'admin-test-key' },
+    { HH_CONNECTOR_BASE_URL: '  ', HH_CONNECTOR_API_KEY: 'test-key', ADMIN_API_KEY: 'admin-test-key' },
+    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: '  ', ADMIN_API_KEY: 'admin-test-key' },
+    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: 'test-key' },
+    { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: 'test-key', ADMIN_API_KEY: '  ' },
   ])('rejects missing connection settings: %j', (env) => {
     expect(() => readCollectorConfig(env)).toThrow();
   });

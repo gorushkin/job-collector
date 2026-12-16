@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Module, type INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import {
   HhConnectorClient,
   HhConnectorError,
@@ -12,6 +13,7 @@ import {
   type VacancyCard,
 } from '../collection/hh-connector.client.js';
 import { DatabaseService } from '../db/database.service.js';
+import { CollectorConfigService } from '../config/collector-config.service.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import { VacanciesController } from '../vacancies/vacancies.controller.js';
@@ -22,6 +24,12 @@ import { InteractiveSearchService } from './interactive-search.service.js';
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is required for database integration tests');
 }
+
+process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
+process.env.HH_CONNECTOR_API_KEY = 'interactive-search-integration-key';
+process.env.ADMIN_API_KEY = 'interactive-search-integration-admin-key';
+
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
 const TEST_SEARCH_PREFIX = 'Interactive search integration test ';
 const TEST_VACANCY_PREFIX = 'interactive-search-it-';
@@ -39,12 +47,26 @@ Module({
     SearchesService,
     VacanciesService,
     { provide: HhConnectorClient, useValue: fakeConnector },
+    CollectorConfigService,
+    { provide: APP_GUARD, useClass: ApiKeyGuard },
   ],
 })(InteractiveSearchTestModule);
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 let app: INestApplication;
 let server: ReturnType<INestApplication['getHttpServer']>;
+
+function api() {
+  const client = request(server);
+  const authorized = (test: ReturnType<typeof client.get>) =>
+    test.set('Authorization', `Bearer ${ADMIN_API_KEY}`);
+  return {
+    get: (path: string) => authorized(client.get(path)),
+    post: (path: string) => authorized(client.post(path)),
+    patch: (path: string) => authorized(client.patch(path)),
+    delete: (path: string) => authorized(client.delete(path)),
+  };
+}
 
 function newExternalId(): string {
   return `${TEST_VACANCY_PREFIX}${randomUUID()}`;
@@ -81,7 +103,7 @@ function delay(ms: number): Promise<void> {
 }
 
 async function createSearch(): Promise<{ id: string; enabled: boolean; lastRun: null }> {
-  const response = await request(server).post('/api/v1/searches').send({
+  const response = await api().post('/api/v1/searches').send({
     name: `${TEST_SEARCH_PREFIX}${randomUUID()}`,
     intervalSeconds: 900,
     filters: { text: 'TypeScript' },
@@ -94,7 +116,7 @@ async function catalogContains(externalIds: string[]): Promise<Set<string>> {
   let page = 1;
   let totalPages = 1;
   do {
-    const response = await request(server)
+    const response = await api()
       .get(`/api/v1/vacancies?page=${page}&limit=100`)
       .expect(200);
     totalPages = response.body.total > 0 ? Math.ceil(response.body.total / 100) : 0;
@@ -141,7 +163,7 @@ describe('interactive search with PostgreSQL', () => {
       card(idA, { title: 'Duplicate A' }),
     ], true, 1));
 
-    const response = await request(server).post('/api/v1/search').send({
+    const response = await api().post('/api/v1/search').send({
       filters: {
         text: ' TypeScript ',
         search_field: ['name', 'name'],
@@ -191,7 +213,7 @@ describe('interactive search with PostgreSQL', () => {
       [search.id],
     );
     expect(links.rows[0].count).toBe(0);
-    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    const read = await api().get(`/api/v1/searches/${search.id}`).expect(200);
     expect(read.body).toMatchObject({ enabled: false, lastRun: null });
   });
 
@@ -218,7 +240,7 @@ describe('interactive search with PostgreSQL', () => {
       diagnostics: { summary: [] },
     });
 
-    const response = await request(server).post('/api/v1/search').send({
+    const response = await api().post('/api/v1/search').send({
       filters: { text: 'TypeScript' },
     }).expect(200);
 
@@ -252,7 +274,7 @@ describe('interactive search with PostgreSQL', () => {
     fetchPage.mockResolvedValueOnce(
       connectorPage([card(id, { sourceData: { version: 1 } })], false),
     );
-    await request(server).post('/api/v1/search')
+    await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     const first = await pool.query(
@@ -265,7 +287,7 @@ describe('interactive search with PostgreSQL', () => {
     fetchPage.mockResolvedValueOnce(
       connectorPage([card(id, { sourceData: { version: 2 } })], false),
     );
-    await request(server).post('/api/v1/search')
+    await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     const second = await pool.query(
@@ -286,7 +308,7 @@ describe('interactive search with PostgreSQL', () => {
         sourceData: { version: 3 },
       })], false),
     );
-    const response = await request(server).post('/api/v1/search')
+    const response = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     expect(response.body.items[0]).toMatchObject({
@@ -314,11 +336,11 @@ describe('interactive search with PostgreSQL', () => {
     const idA = newExternalId();
     const idB = newExternalId();
     fetchPage.mockResolvedValueOnce(connectorPage([card(idA), card(idB)], false));
-    await request(server).post('/api/v1/search')
+    await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     fetchPage.mockResolvedValueOnce(connectorPage([card(idA)], false));
-    await request(server).post('/api/v1/search')
+    await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     const saved = await pool.query(
@@ -336,7 +358,7 @@ describe('interactive search with PostgreSQL', () => {
     { filters: { text: 'x' }, page: 0 },
     { filters: { text: 'x' }, unexpected: true },
   ])('rejects invalid requests without calling the connector: %j', async (body) => {
-    const response = await request(server).post('/api/v1/search').send(body).expect(400);
+    const response = await api().post('/api/v1/search').send(body).expect(400);
     expect(response.body).toMatchObject({
       errorCode: 'INVALID_SEARCH_QUERY',
     });
@@ -352,7 +374,7 @@ describe('interactive search with PostgreSQL', () => {
   ])('maps connector error %s to 502 without items', async (code) => {
     fetchPage.mockRejectedValueOnce(new HhConnectorError(code));
 
-    const response = await request(server).post('/api/v1/search')
+    const response = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(502);
 
     expect(response.body).toMatchObject({
@@ -360,5 +382,12 @@ describe('interactive search with PostgreSQL', () => {
       statusCode: 502,
     });
     expect(response.body).not.toHaveProperty('items');
+  });
+
+  it('requires the API key for interactive search and search routes', async () => {
+    await request(server).post('/api/v1/search').send({ filters: { text: 'TypeScript' } }).expect(401);
+    await request(server).get('/api/v1/searches').expect(401);
+    await request(server).get('/api/v1/vacancies').expect(401);
+    expect(fetchPage).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { server } from '../test/setup';
+import { server, TEST_API_KEY } from '../test/setup';
 import { getHhConnectorDiagnostics, type DiagnosticSnapshot } from './api';
 
 const snapshot: DiagnosticSnapshot = {
@@ -37,10 +37,10 @@ const snapshot: DiagnosticSnapshot = {
 };
 
 describe('HH Connector diagnostics HTTP client', () => {
-  it('requests diagnostics without connector credentials and returns the snapshot', async () => {
+  it('requests diagnostics with the admin API key and returns the snapshot', async () => {
     server.use(http.get('/api/v1/hh-connector/diagnostics', ({ request }) => {
       expect(new URL(request.url).pathname).toBe('/api/v1/hh-connector/diagnostics');
-      expect(request.headers.get('authorization')).toBeNull();
+      expect(request.headers.get('authorization')).toBe(`Bearer ${TEST_API_KEY}`);
       return HttpResponse.json(snapshot);
     }));
 

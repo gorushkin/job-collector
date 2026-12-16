@@ -10,7 +10,9 @@ import {
   hhConnectorDiagnosticsResponseOpenApiSchema,
 } from './hh-connector-diagnostics.openapi.js';
 import { HhConnectorDiagnosticsService } from './hh-connector-diagnostics.service.js';
+import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
+@ApiKeyProtected()
 @Controller('api/v1/hh-connector')
 @ApiTags('diagnostics')
 export class HhConnectorDiagnosticsController {

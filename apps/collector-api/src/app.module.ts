@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ApiKeyGuard } from './auth/api-key.guard.js';
 import { CollectionService } from './collection/collection.service.js';
 import { HhConnectorClient } from './collection/hh-connector.client.js';
 import { HhConnectorDiagnosticsController } from './collection/hh-connector-diagnostics.controller.js';
@@ -30,6 +32,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
     HhConnectorDiagnosticsService,
     CollectionService,
     InteractiveSearchService,
+    { provide: APP_GUARD, useClass: ApiKeyGuard },
   ],
 })
 export class AppModule {}

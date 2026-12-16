@@ -7,6 +7,11 @@ export function configureSwagger(app: INestApplication, environment = process.en
   const config = new DocumentBuilder()
     .setTitle('Collector API')
     .setVersion('1.0')
+    .addBearerAuth({
+      type: 'http',
+      scheme: 'bearer',
+      description: 'Ключ доступа Collector API',
+    })
     .build();
 
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, config), {

@@ -1,8 +1,10 @@
 import 'reflect-metadata';
 import { Module, type INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ApiKeyGuard } from './auth/api-key.guard.js';
+import { CollectorConfigService } from './config/collector-config.service.js';
 import { SearchesController } from './searches/searches.controller.js';
 import { SearchesService } from './searches/searches.service.js';
 import { configureSwagger } from './swagger.js';
@@ -14,6 +16,12 @@ import { VacanciesController } from './vacancies/vacancies.controller.js';
 import { VacanciesService } from './vacancies/vacancies.service.js';
 import { InteractiveSearchController } from './interactive-search/interactive-search.controller.js';
 import { InteractiveSearchService } from './interactive-search/interactive-search.service.js';
+
+process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
+process.env.HH_CONNECTOR_API_KEY = 'swagger-test-connector-key';
+process.env.ADMIN_API_KEY = 'swagger-test-admin-key';
+
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
 class TestModule {}
 
@@ -31,6 +39,8 @@ Module({
     { provide: VacanciesService, useValue: {} },
     { provide: HhConnectorDiagnosticsService, useValue: {} },
     { provide: InteractiveSearchService, useValue: {} },
+    CollectorConfigService,
+    { provide: APP_GUARD, useClass: ApiKeyGuard },
   ],
 })(TestModule);
 
@@ -63,6 +73,16 @@ describe('Swagger availability', () => {
     const server = app.getHttpServer();
     await request(server).get('/docs').expect(404);
     await request(server).get('/docs-json').expect(404);
+  });
+
+  it('keeps documentation accessible without the key while protecting API routes', async () => {
+    const app = await createApp('test');
+    const server = app.getHttpServer();
+
+    await request(server).get('/docs').expect(200);
+    await request(server).get('/docs-json').expect(200);
+    const unauthorized = await request(server).get('/api/v1/searches').expect(401);
+    expect(unauthorized.body).toEqual({ message: 'Unauthorized', errorCode: 'UNAUTHORIZED' });
   });
 });
 
@@ -116,16 +136,18 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(catalog)).toEqual(['get']);
     expect(Object.keys(diagnostics)).toEqual(['get']);
     expect(Object.keys(interactiveSearch)).toEqual(['post']);
-    expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
-    expect(Object.keys(collection.get.responses)).toEqual(['200']);
-    expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
-    expect(Object.keys(item.patch.responses).sort()).toEqual(['200', '400', '404']);
-    expect(Object.keys(item.delete.responses).sort()).toEqual(['204', '400', '404']);
-    expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '404', '409']);
-    expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '404']);
-    expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400']);
-    expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '502']);
-    expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '502']);
+    expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400', '401']);
+    expect(Object.keys(collection.get.responses)).toEqual(['200', '401']);
+    expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '401', '404']);
+    expect(Object.keys(item.patch.responses).sort()).toEqual(['200', '400', '401', '404']);
+    expect(Object.keys(item.delete.responses).sort()).toEqual(['204', '400', '401', '404']);
+    expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '401', '404', '409']);
+    expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '401', '404']);
+    expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400', '401']);
+    expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '401', '502']);
+    expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '401', '502']);
+    expect(collection.get.responses['401'].content['application/json'].schema.properties.errorCode.enum)
+      .toEqual(['UNAUTHORIZED']);
 
     for (const operation of [item.get, item.patch, item.delete]) {
       expect(operation.parameters).toEqual(expect.arrayContaining([
@@ -235,6 +257,7 @@ describe('OpenAPI operations', () => {
       .schema.required).toEqual(['errorCode', 'message', 'statusCode', 'error']);
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_BASE_URL');
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_API_KEY');
+    expect(JSON.stringify(body)).not.toContain(ADMIN_API_KEY);
     expect(item.delete.responses['204'].content).toBeUndefined();
     expect(collection.post.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_SEARCH_CONFIGURATION',

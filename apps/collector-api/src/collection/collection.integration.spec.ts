@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Logger, Module, type INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { SearchesController } from '../searches/searches.controller.js';
@@ -27,6 +28,9 @@ if (!process.env.DATABASE_URL) {
 process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY = 'collection-integration-test-key';
 process.env.COLLECTOR_MAX_PAGES_PER_RUN = '2';
+process.env.ADMIN_API_KEY = 'collection-integration-admin-key';
+
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
 const TEST_SEARCH_PREFIX = 'Collection integration test ';
 const TEST_VACANCY_PREFIX = 'collection-it-';
@@ -44,12 +48,25 @@ Module({
     CollectorConfigService,
     { provide: HhConnectorClient, useValue: fakeConnector },
     CollectionService,
+    { provide: APP_GUARD, useClass: ApiKeyGuard },
   ],
 })(CollectionTestModule);
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 let app: INestApplication;
 let server: ReturnType<INestApplication['getHttpServer']>;
+
+function api() {
+  const client = request(server);
+  const authorized = (test: ReturnType<typeof client.get>) =>
+    test.set('Authorization', `Bearer ${ADMIN_API_KEY}`);
+  return {
+    get: (path: string) => authorized(client.get(path)),
+    post: (path: string) => authorized(client.post(path)),
+    patch: (path: string) => authorized(client.patch(path)),
+    delete: (path: string) => authorized(client.delete(path)),
+  };
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -96,7 +113,7 @@ function connectorPage(
 }
 
 async function createSearch(): Promise<{ id: string; enabled: boolean }> {
-  const response = await request(server).post('/api/v1/searches').send({
+  const response = await api().post('/api/v1/searches').send({
     name: `${TEST_SEARCH_PREFIX}${randomUUID()}`,
     intervalSeconds: 900,
     filters: { text: 'TypeScript' },
@@ -105,14 +122,14 @@ async function createSearch(): Promise<{ id: string; enabled: boolean }> {
 }
 
 async function startRun(searchId: string): Promise<Record<string, unknown>> {
-  const response = await request(server).post(`/api/v1/searches/${searchId}/runs`).expect(202);
+  const response = await api().post(`/api/v1/searches/${searchId}/runs`).expect(202);
   expect(collectionRunResponseSchema.safeParse(response.body).success).toBe(true);
   return response.body as Record<string, unknown>;
 }
 
 async function waitForRun(searchId: string, runId: string): Promise<Record<string, unknown>> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
-    const response = await request(server).get(`/api/v1/searches/${searchId}/runs/${runId}`);
+    const response = await api().get(`/api/v1/searches/${searchId}/runs/${runId}`);
     expect(response.status).toBe(200);
     if (response.body.status !== 'running') {
       expect(collectionRunResponseSchema.safeParse(response.body).success).toBe(true);
@@ -214,7 +231,7 @@ describe('manual collection runs with PostgreSQL', () => {
     );
     expect(links.rows[0].count).toBe(3);
 
-    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    const read = await api().get(`/api/v1/searches/${search.id}`).expect(200);
     expect(read.body.enabled).toBe(false);
     expect(read.body.lastRun).toMatchObject({
       id: started.id,
@@ -229,7 +246,7 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(read.body.lastRun.finishedAt).toBe(finished.finishedAt);
     expect(collectionRunResponseSchema.safeParse(read.body.lastRun).success).toBe(true);
 
-    const list = await request(server).get('/api/v1/searches').expect(200);
+    const list = await api().get('/api/v1/searches').expect(200);
     const listed = list.body.find((item: { id: string }) => item.id === search.id);
     expect(listed).toMatchObject({
       enabled: false,
@@ -487,7 +504,7 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(new Date(afterThird.rows[0].updated_at).getTime())
       .toBeGreaterThan(new Date(afterSecond.rows[0].updated_at).getTime());
 
-    const read = await request(server).get(`/api/v1/searches/${search.id}`).expect(200);
+    const read = await api().get(`/api/v1/searches/${search.id}`).expect(200);
     expect(read.body.lastRun).toMatchObject({
       id: third.id,
       status: 'success',
@@ -580,7 +597,7 @@ describe('manual collection runs with PostgreSQL', () => {
     const started = await startRun(search.id);
     expect(started.status).toBe('running');
 
-    const conflict = await request(server)
+    const conflict = await api()
       .post(`/api/v1/searches/${search.id}/runs`)
       .expect(409);
     expect(conflict.body).toMatchObject({
@@ -606,9 +623,9 @@ describe('manual collection runs with PostgreSQL', () => {
     const started = await startRun(search.id);
     await waitForFetchCall(1);
 
-    await request(server).delete(`/api/v1/searches/${search.id}`).expect(204);
-    await request(server).get(`/api/v1/searches/${search.id}`).expect(404);
-    await request(server)
+    await api().delete(`/api/v1/searches/${search.id}`).expect(204);
+    await api().get(`/api/v1/searches/${search.id}`).expect(404);
+    await api()
       .get(`/api/v1/searches/${search.id}/runs/${started.id as string}`)
       .expect(404);
 
@@ -632,15 +649,15 @@ describe('manual collection runs with PostgreSQL', () => {
       [other.id],
     );
 
-    await request(server).post(`/api/v1/searches/${missingId}/runs`).expect(404);
-    await request(server).post('/api/v1/searches/invalid-id/runs').expect(400);
-    await request(server)
+    await api().post(`/api/v1/searches/${missingId}/runs`).expect(404);
+    await api().post('/api/v1/searches/invalid-id/runs').expect(400);
+    await api()
       .get(`/api/v1/searches/${search.id}/runs/invalid-id`)
       .expect(400);
-    await request(server)
+    await api()
       .get(`/api/v1/searches/${search.id}/runs/${missingId}`)
       .expect(404);
-    await request(server)
+    await api()
       .get(`/api/v1/searches/${search.id}/runs/${otherRun.rows[0].id as string}`)
       .expect(404);
   });
@@ -657,7 +674,7 @@ describe('manual collection runs with PostgreSQL', () => {
     await secondApp.init();
     await secondApp.close();
 
-    const recovered = await request(server)
+    const recovered = await api()
       .get(`/api/v1/searches/${search.id}/runs/${runId}`)
       .expect(200);
     expect(recovered.body).toMatchObject({
@@ -670,5 +687,13 @@ describe('manual collection runs with PostgreSQL', () => {
     const started = await startRun(search.id);
     const finished = await waitForRun(search.id, started.id as string);
     expect(finished.status).toBe('success');
+  });
+
+  it('requires the API key for search and run routes', async () => {
+    const search = await createSearch();
+
+    await request(server).get('/api/v1/searches').expect(401);
+    await request(server).post(`/api/v1/searches/${search.id}/runs`).expect(401);
+    await request(server).get(`/api/v1/searches/${search.id}/runs/invalid-id`).expect(401);
   });
 });

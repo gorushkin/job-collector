@@ -8,7 +8,9 @@ import {
 } from './vacancy.openapi.js';
 import { parseCatalogQuery } from './vacancy.validation.js';
 import { VacanciesService } from './vacancies.service.js';
+import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
+@ApiKeyProtected()
 @Controller('api/v1/vacancies')
 @ApiTags('vacancies')
 export class VacanciesController {

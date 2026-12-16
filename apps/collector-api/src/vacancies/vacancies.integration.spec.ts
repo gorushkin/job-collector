@@ -1,12 +1,14 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Module, type INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies } from '../db/schema.js';
 import { vacancyPageResponseSchema } from './vacancy.openapi.js';
@@ -17,10 +19,28 @@ if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is required for database integration tests');
 }
 
+process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
+process.env.HH_CONNECTOR_API_KEY = 'vacancy-catalog-integration-key';
+process.env.ADMIN_API_KEY = 'vacancy-catalog-integration-admin-key';
+
+const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
+
 let client: Client;
 let db: ReturnType<typeof drizzle>;
 let app: INestApplication;
 let server: ReturnType<INestApplication['getHttpServer']>;
+
+function api() {
+  const client = request(server);
+  const authorized = (test: ReturnType<typeof client.get>) =>
+    test.set('Authorization', `Bearer ${ADMIN_API_KEY}`);
+  return {
+    get: (path: string) => authorized(client.get(path)),
+    post: (path: string) => authorized(client.post(path)),
+    patch: (path: string) => authorized(client.patch(path)),
+    delete: (path: string) => authorized(client.delete(path)),
+  };
+}
 
 class CatalogTestModule {}
 
@@ -52,6 +72,8 @@ beforeAll(async () => {
     controllers: [VacanciesController],
     providers: [
       VacanciesService,
+      CollectorConfigService,
+      { provide: APP_GUARD, useClass: ApiKeyGuard },
       { provide: DatabaseService, useValue: { db } },
     ],
   })(CatalogTestModule);
@@ -91,7 +113,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       values({ title: 'Undated', publishedAt: null }),
     ]);
 
-    const first = await request(server).get('/api/v1/vacancies').expect(200);
+    const first = await api().get('/api/v1/vacancies').expect(200);
     expect(first.body.page).toBe(1);
     expect(first.body.limit).toBe(20);
     expect(first.body.total).toBe(5);
@@ -112,14 +134,14 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       location: 'Remote',
     });
 
-    const second = await request(server).get('/api/v1/vacancies?page=2&limit=2').expect(200);
+    const second = await api().get('/api/v1/vacancies?page=2&limit=2').expect(200);
     expect(second.body).toMatchObject({ page: 2, limit: 2, total: 5 });
     expect(vacancyPageResponseSchema.safeParse(second.body).success).toBe(true);
     expect(second.body.items.map((item: { title: string }) => item.title)).toEqual(
       first.body.items.slice(2, 4).map((item: { title: string }) => item.title),
     );
 
-    const third = await request(server).get('/api/v1/vacancies?page=3&limit=2').expect(200);
+    const third = await api().get('/api/v1/vacancies?page=3&limit=2').expect(200);
     expect(third.body).toMatchObject({ page: 3, limit: 2, total: 5 });
     expect(third.body.items).toHaveLength(1);
     expect(third.body.items[0].title).toBe('Undated');
@@ -136,7 +158,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       .set({ lastSeenAt: new Date('2026-03-01T00:00:00.000Z') })
       .where(eq(vacancies.id, older.id!));
 
-    const response = await request(server).get('/api/v1/vacancies').expect(200);
+    const response = await api().get('/api/v1/vacancies').expect(200);
     expect(response.body.items.map((item: { title: string }) => item.title)).toEqual([
       'Latest',
       'Newer id',
@@ -161,7 +183,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       .set({ publishedAt: new Date('2026-03-03T00:00:00.000Z') })
       .where(eq(vacancies.id, firstPublished.id!));
 
-    const response = await request(server).get('/api/v1/vacancies').expect(200);
+    const response = await api().get('/api/v1/vacancies').expect(200);
     expect(response.body.items.map((item: { title: string }) => item.title)).toEqual([
       'First published',
       'Second published',
@@ -179,7 +201,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       sourceData: { vacancyId: 123, nested: { ok: true } },
     }));
 
-    const response = await request(server).get('/api/v1/vacancies').expect(200);
+    const response = await api().get('/api/v1/vacancies').expect(200);
 
     expect(vacancyPageResponseSchema.safeParse(response.body).success).toBe(true);
     const item = response.body.items[0];
@@ -195,7 +217,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
   });
 
   it('returns an empty catalog and an empty page beyond the last vacancy', async () => {
-    const empty = await request(server).get('/api/v1/vacancies').expect(200);
+    const empty = await api().get('/api/v1/vacancies').expect(200);
     expect(empty.body).toEqual({ items: [], total: 0, page: 1, limit: 20 });
     expect(vacancyPageResponseSchema.safeParse(empty.body).success).toBe(true);
 
@@ -205,7 +227,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       values({ firstSeenAt: new Date('2026-04-03T00:00:00.000Z') }),
     ]);
 
-    const beyond = await request(server).get('/api/v1/vacancies?page=5&limit=2').expect(200);
+    const beyond = await api().get('/api/v1/vacancies?page=5&limit=2').expect(200);
     expect(beyond.body).toEqual({ items: [], total: 3, page: 5, limit: 2 });
   });
 
@@ -215,7 +237,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     ['/api/v1/vacancies?limit=101', 'limit'],
     ['/api/v1/vacancies?searchId=00000000-0000-4000-8000-000000000000', 'searchId'],
   ])('rejects invalid query %s', async (path, issuePath) => {
-    const response = await request(server).get(path).expect(400);
+    const response = await api().get(path).expect(400);
     expect(response.body).toMatchObject({
       errorCode: 'INVALID_CATALOG_QUERY',
       message: 'Invalid catalog query',
@@ -223,5 +245,10 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     expect(response.body.issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ path: issuePath })]),
     );
+  });
+
+  it('requires the API key for the catalog route', async () => {
+    await request(server).get('/api/v1/vacancies').expect(401);
+    await request(server).get('/api/v1/vacancies').set('Authorization', 'Bearer wrong').expect(401);
   });
 });

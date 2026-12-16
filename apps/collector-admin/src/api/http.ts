@@ -1,3 +1,5 @@
+import { getStoredApiKey, rejectApiKey } from '../auth/apiKey';
+
 interface ApiErrorBody {
   message?: string;
   errorCode?: string;
@@ -10,13 +12,29 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export interface RequestOptions {
+  apiKey?: string;
+}
+
+export async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options: RequestOptions = {},
+): Promise<T> {
+  const apiKey = options.apiKey ?? getStoredApiKey();
   const response = await fetch(new URL(path, window.location.href), {
     ...init,
-    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+      ...(apiKey !== null ? { Authorization: `Bearer ${apiKey}` } : {}),
+    },
   });
 
   if (!response.ok) {
+    if (response.status === 401 && options.apiKey === undefined) {
+      rejectApiKey();
+    }
     const details = await response.json().catch(() => ({})) as ApiErrorBody;
     throw new ApiError(response.status, details);
   }

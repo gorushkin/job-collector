@@ -18,7 +18,9 @@ import {
   collectionRunResponseOpenApiSchema,
   runInProgressErrorOpenApiSchema,
 } from './run.openapi.js';
+import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
+@ApiKeyProtected()
 @Controller('api/v1/searches')
 @ApiTags('runs')
 export class RunsController {

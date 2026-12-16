@@ -13,7 +13,9 @@ import {
   invalidInteractiveSearchErrorOpenApiSchema,
 } from './interactive-search.openapi.js';
 import { parseInteractiveSearchRequest } from './interactive-search.validation.js';
+import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
+@ApiKeyProtected()
 @Controller('api/v1/search')
 @ApiTags('search')
 export class InteractiveSearchController {

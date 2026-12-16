@@ -7,6 +7,7 @@ const config = {
   config: {
     hhConnectorBaseUrl: 'https://connector.example.test/hh-connector/',
     hhConnectorApiKey: 'secret-test-key',
+    adminApiKey: 'admin-test-key',
     maxPagesPerRun: 50,
   },
 } as CollectorConfigService;

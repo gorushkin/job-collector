@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { formatDateTime } from '@/lib/date';
-import { server } from '../test/setup';
+import { server, TEST_API_KEY } from '../test/setup';
 import { renderApp } from '../test/renderApp';
 import type {
   DiagnosticHistoryEntry,
@@ -80,10 +80,10 @@ describe('HH Connector diagnostics dialog', () => {
 
   it('opens without changing the route, shows loading, then shows summary and history', async () => {
     mockCatalogPage();
-    let sawNoAuthorization = false;
+    let authorization: string | null = null;
     server.use(http.get('/api/v1/hh-connector/diagnostics', async ({ request }) => {
       expect(new URL(request.url).pathname).toBe('/api/v1/hh-connector/diagnostics');
-      sawNoAuthorization = request.headers.get('authorization') === null;
+      authorization = request.headers.get('authorization');
       await delay(30);
       return HttpResponse.json(snapshot);
     }));
@@ -110,7 +110,7 @@ describe('HH Connector diagnostics dialog', () => {
     expect(within(dialog).getByRole('link', {
       name: 'https://hh.ru/search/vacancy?text=TypeScript',
     })).toBeInTheDocument();
-    expect(sawNoAuthorization).toBe(true);
+    expect(authorization).toBe(`Bearer ${TEST_API_KEY}`);
   });
 
   it('shows an empty result without error', async () => {
