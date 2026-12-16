@@ -37,4 +37,25 @@ describe('admin navigation', () => {
     expect(router.state.location.pathname).toBe('/searches');
     expect(screen.getByRole('button', { name: 'Новый поиск' })).toBeInTheDocument();
   });
+
+  it('uses the shared 1920px container for the header and both pages', async () => {
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([])),
+      http.get('/api/v1/vacancies', () => HttpResponse.json(emptyPage)),
+    );
+
+    const { container } = renderApp(['/searches']);
+    await screen.findByText('Поисков пока нет');
+
+    const headerContainer = container.querySelector('header > div')!;
+    expect(headerContainer).toHaveClass('mx-auto', 'w-full', 'max-w-[1920px]');
+    expect(headerContainer).not.toHaveClass('max-w-6xl');
+    expect(screen.getByRole('main')).toHaveClass('mx-auto', 'w-full', 'max-w-[1920px]');
+    expect(screen.getByRole('main')).not.toHaveClass('max-w-6xl');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Вакансии' }));
+    expect(await screen.findByText('Каталог вакансий пуст')).toBeInTheDocument();
+    expect(container.querySelector('header > div')).toBe(headerContainer);
+    expect(screen.getByRole('main')).toHaveClass('mx-auto', 'w-full', 'max-w-[1920px]');
+  });
 });

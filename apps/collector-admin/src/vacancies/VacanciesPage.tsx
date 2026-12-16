@@ -116,8 +116,8 @@ export function VacanciesPage() {
                   <TableHead>Опубликована</TableHead>
                   <TableHead>Отклики</TableHead>
                   <TableHead>Всего откликов</TableHead>
-                  <TableHead>Впервые найдена</TableHead>
-                  <TableHead>Последний раз найдена</TableHead>
+                  <TableHead>Создана в Job Hunter</TableHead>
+                  <TableHead>Изменена у hh</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -139,8 +139,8 @@ export function VacanciesPage() {
                     <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
                     <TableCell>{vacancy.responsesCount ?? '—'}</TableCell>
                     <TableCell>{vacancy.totalResponsesCount ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.firstSeenAt) ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.lastSeenAt) ?? '—'}</TableCell>
+                    <TableCell>{formatDateTime(vacancy.createdAt) ?? '—'}</TableCell>
+                    <TableCell>{formatDateTime(vacancy.lastChangedAt) ?? '—'}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

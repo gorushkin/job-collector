@@ -20,12 +20,12 @@ const exampleVacancy: Vacancy = {
   location: 'Москва',
   publishedAt: '2026-12-14T10:00:00.000Z',
   sourceCreatedAt: '2026-12-01T10:00:00.000Z',
-  lastChangedAt: '2026-12-15T10:00:00.000Z',
+  lastChangedAt: '2026-12-13T09:30:00.000Z',
   responsesCount: 14,
   totalResponsesCount: 302,
   firstSeenAt: '2026-12-15T10:00:00.000Z',
   lastSeenAt: '2026-12-15T11:00:00.000Z',
-  createdAt: '2026-12-15T10:00:00.000Z',
+  createdAt: '2026-12-15T10:30:00.000Z',
   updatedAt: '2026-12-15T10:00:00.000Z',
 };
 
@@ -63,16 +63,20 @@ describe('vacancy catalog page', () => {
     expect(screen.getByRole('columnheader', { name: 'Опубликована' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Отклики' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Всего откликов' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Впервые найдена' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Последний раз найдена' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Создана в Job Hunter' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Изменена у hh' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Впервые найдена' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Последний раз найдена' })).not.toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.getByText('100 000 ₽')).toBeInTheDocument();
     expect(screen.getByText('Москва')).toBeInTheDocument();
     expect(screen.getByText(formatDateTime(exampleVacancy.publishedAt)!)).toBeInTheDocument();
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('302')).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.firstSeenAt)!)).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.lastSeenAt)!)).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(exampleVacancy.createdAt)!)).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(exampleVacancy.lastChangedAt)!)).toBeInTheDocument();
+    expect(screen.queryByText(formatDateTime(exampleVacancy.firstSeenAt)!)).not.toBeInTheDocument();
+    expect(screen.queryByText(formatDateTime(exampleVacancy.lastSeenAt)!)).not.toBeInTheDocument();
     expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
   });
 

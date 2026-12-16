@@ -54,7 +54,10 @@ export const vacancies = pgTable('vacancies', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   uniqueIndex('vacancies_source_external_id_unique').on(table.source, table.externalId),
-  index('vacancies_first_seen_at_id_idx').on(table.firstSeenAt, table.id),
+  index('vacancies_published_at_id_idx').on(
+    table.publishedAt.desc().nullsLast(),
+    table.id.desc(),
+  ),
   check('vacancies_responses_count_non_negative', sql`${table.responsesCount} >= 0`),
   check(
     'vacancies_total_responses_count_non_negative',

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { count, desc } from 'drizzle-orm';
+import { count, desc, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
 import type { CatalogQuery } from './vacancy.validation.js';
@@ -40,7 +40,7 @@ export class VacanciesService {
           updatedAt: vacancies.updatedAt,
         })
         .from(vacancies)
-        .orderBy(desc(vacancies.firstSeenAt), desc(vacancies.id))
+        .orderBy(sql`${vacancies.publishedAt} desc nulls last`, desc(vacancies.id))
         .limit(limit)
         .offset((page - 1) * limit),
       this.database.db.select({ total: count() }).from(vacancies),

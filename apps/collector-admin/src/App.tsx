@@ -7,7 +7,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-muted/40">
       <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-baseline gap-3">
             <span className="font-heading text-lg font-semibold">Job Hunter</span>
             <span className="text-sm text-muted-foreground">Collector Admin</span>
@@ -35,7 +35,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[1920px] space-y-6 px-4 py-8 sm:px-6">
         <Outlet />
       </main>
     </div>

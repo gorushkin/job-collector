@@ -29,6 +29,13 @@
       "when": 1797406467888,
       "tag": "0003_hh_connector_vacancy_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797411552112,
+      "tag": "0004_petite_frog_thor",
+      "breakpoints": true
     }
   ]
 }

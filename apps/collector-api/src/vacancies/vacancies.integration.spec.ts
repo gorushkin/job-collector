@@ -76,13 +76,19 @@ afterAll(async () => {
 });
 
 describe('vacancy catalog HTTP API with PostgreSQL', () => {
-  it('returns pages ordered by firstSeenAt descending with a stable total and camelCase fields', async () => {
+  it('returns pages ordered by publishedAt descending with nulls last and a stable total', async () => {
     await db.insert(vacancies).values([
-      values({ title: 'Vacancy 1', firstSeenAt: new Date('2026-01-01T00:00:00.000Z'), createdAt: new Date('2026-01-01T00:00:00.000Z'), lastSeenAt: new Date('2026-01-01T00:00:00.000Z') }),
-      values({ title: 'Vacancy 2', firstSeenAt: new Date('2026-01-02T00:00:00.000Z'), createdAt: new Date('2026-01-02T00:00:00.000Z'), lastSeenAt: new Date('2026-01-02T00:00:00.000Z'), employerName: null, salaryText: '100 000', location: 'Remote' }),
-      values({ title: 'Vacancy 3', firstSeenAt: new Date('2026-01-03T00:00:00.000Z'), createdAt: new Date('2026-01-03T00:00:00.000Z'), lastSeenAt: new Date('2026-01-03T00:00:00.000Z') }),
-      values({ title: 'Vacancy 4', firstSeenAt: new Date('2026-01-04T00:00:00.000Z'), createdAt: new Date('2026-01-04T00:00:00.000Z'), lastSeenAt: new Date('2026-01-04T00:00:00.000Z') }),
-      values({ title: 'Vacancy 5', firstSeenAt: new Date('2026-01-05T00:00:00.000Z'), createdAt: new Date('2026-01-05T00:00:00.000Z'), lastSeenAt: new Date('2026-01-05T00:00:00.000Z') }),
+      values({ title: 'Vacancy 1', publishedAt: new Date('2026-01-01T00:00:00.000Z') }),
+      values({
+        title: 'Vacancy 2',
+        publishedAt: new Date('2026-01-02T00:00:00.000Z'),
+        employerName: null,
+        salaryText: '100 000',
+        location: 'Remote',
+      }),
+      values({ title: 'Vacancy 3', publishedAt: new Date('2026-01-03T00:00:00.000Z') }),
+      values({ title: 'Vacancy 4', publishedAt: new Date('2026-01-04T00:00:00.000Z') }),
+      values({ title: 'Undated', publishedAt: null }),
     ]);
 
     const first = await request(server).get('/api/v1/vacancies').expect(200);
@@ -91,15 +97,16 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     expect(first.body.total).toBe(5);
     expect(vacancyPageResponseSchema.safeParse(first.body).success).toBe(true);
     expect(first.body.items.map((item: { title: string }) => item.title)).toEqual(
-      ['Vacancy 5', 'Vacancy 4', 'Vacancy 3', 'Vacancy 2', 'Vacancy 1'],
+      ['Vacancy 4', 'Vacancy 3', 'Vacancy 2', 'Vacancy 1', 'Undated'],
     );
     const newest = first.body.items[0];
     expect(newest).toHaveProperty('id');
+    expect(newest).toHaveProperty('publishedAt');
     expect(newest).toHaveProperty('firstSeenAt');
     expect(newest).toHaveProperty('lastSeenAt');
     expect(newest).toHaveProperty('createdAt');
     expect(newest).toHaveProperty('updatedAt');
-    expect(first.body.items[3]).toMatchObject({
+    expect(first.body.items[2]).toMatchObject({
       employerName: null,
       salaryText: '100 000',
       location: 'Remote',
@@ -115,14 +122,14 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     const third = await request(server).get('/api/v1/vacancies?page=3&limit=2').expect(200);
     expect(third.body).toMatchObject({ page: 3, limit: 2, total: 5 });
     expect(third.body.items).toHaveLength(1);
-    expect(third.body.items[0].title).toBe(first.body.items[4].title);
+    expect(third.body.items[0].title).toBe('Undated');
   });
 
-  it('orders equal firstSeenAt by id descending and keeps a re-seen vacancy in place', async () => {
-    const firstSeenAt = new Date('2026-02-01T00:00:00.000Z');
-    const older = values({ id: '00000000-0000-4000-8000-000000000001', firstSeenAt, createdAt: firstSeenAt, lastSeenAt: firstSeenAt, title: 'Older' });
-    const newer = values({ id: '00000000-0000-4000-8000-000000000002', firstSeenAt, createdAt: firstSeenAt, lastSeenAt: firstSeenAt, title: 'Newer id' });
-    const latest = values({ firstSeenAt: new Date('2026-02-02T00:00:00.000Z'), createdAt: new Date('2026-02-02T00:00:00.000Z'), lastSeenAt: new Date('2026-02-02T00:00:00.000Z'), title: 'Latest' });
+  it('orders equal publishedAt by id descending and keeps a re-seen vacancy in place', async () => {
+    const publishedAt = new Date('2026-02-01T00:00:00.000Z');
+    const older = values({ id: '00000000-0000-4000-8000-000000000001', publishedAt, title: 'Older' });
+    const newer = values({ id: '00000000-0000-4000-8000-000000000002', publishedAt, title: 'Newer id' });
+    const latest = values({ publishedAt: new Date('2026-02-02T00:00:00.000Z'), title: 'Latest' });
     await db.insert(vacancies).values([older, newer, latest]);
 
     await db.update(vacancies)
@@ -134,6 +141,30 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       'Latest',
       'Newer id',
       'Older',
+    ]);
+  });
+
+  it('moves a vacancy when its publishedAt changes', async () => {
+    const firstPublished = values({
+      id: '00000000-0000-4000-8000-000000000003',
+      title: 'First published',
+      publishedAt: new Date('2026-03-01T00:00:00.000Z'),
+    });
+    const secondPublished = values({
+      id: '00000000-0000-4000-8000-000000000004',
+      title: 'Second published',
+      publishedAt: new Date('2026-03-02T00:00:00.000Z'),
+    });
+    await db.insert(vacancies).values([firstPublished, secondPublished]);
+
+    await db.update(vacancies)
+      .set({ publishedAt: new Date('2026-03-03T00:00:00.000Z') })
+      .where(eq(vacancies.id, firstPublished.id!));
+
+    const response = await request(server).get('/api/v1/vacancies').expect(200);
+    expect(response.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'First published',
+      'Second published',
     ]);
   });
 
