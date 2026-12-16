@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Пагинированный список вакансий
-Система SHALL предоставлять общий каталог вакансий через `GET /api/v1/vacancies`. Запрос SHALL принимать необязательные целочисленные параметры `page` (номер страницы, начиная с 1) и `limit` (размер страницы). Значения по умолчанию — `page=1` и `limit=20`; `page` MUST быть целым числом не меньше 1, `limit` — целым числом от 1 до 100. Некорректные значения параметров и неизвестные параметры запроса MUST давать ответ `400` и не возвращать вакансии. Ответ SHALL содержать `items` — массив вакансий запрошенной страницы, `total` — общее число вакансий в каталоге, а также `page` и `limit`, применённые к запросу. Каждая вакансия в `items` SHALL содержать сохранённые поля `id`, `source`, `externalId`, `title`, `externalUrl`, `employerName`, `salaryText`, `location`, `firstSeenAt`, `lastSeenAt`, `createdAt` и `updatedAt`; отсутствующие необязательные значения MUST быть `null`.
+Система SHALL предоставлять общий каталог вакансий через `GET /api/v1/vacancies`. Запрос SHALL принимать необязательные целочисленные параметры `page` (номер страницы, начиная с 1) и `limit` (размер страницы). Значения по умолчанию — `page=1` и `limit=20`; `page` MUST быть целым числом не меньше 1, `limit` — целым числом от 1 до 100. Некорректные значения параметров и неизвестные параметры запроса MUST давать ответ `400` и не возвращать вакансии. Ответ SHALL содержать `items` — массив вакансий запрошенной страницы, `total` — общее число вакансий в каталоге, а также `page` и `limit`, применённые к запросу. Каждая вакансия в `items` SHALL содержать сохранённые поля `id`, `source`, `externalId`, `title`, `externalUrl`, `employerName`, `salaryText`, `location`, `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount`, `firstSeenAt`, `lastSeenAt`, `createdAt` и `updatedAt`. `sourceCreatedAt` — дата создания вакансии у hh, отдельная от `createdAt` — времени записи в Job Hunter. Отсутствующие необязательные значения MUST возвращаться как `null`; это относится к `title`, `employerName`, `salaryText`, `location`, `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount` и `totalResponsesCount`. Даты SHALL быть моментами ISO 8601 или `null`, счётчики — целыми неотрицательными или `null`. Сырой `sourceData` MUST NOT возвращаться в ответе каталога.
 
 #### Scenario: Страница по умолчанию
 - **WHEN** клиент запрашивает `GET /api/v1/vacancies` без параметров
@@ -27,7 +27,19 @@
 
 #### Scenario: Поля вакансии
 - **WHEN** каталог возвращает вакансию
-- **THEN** объект содержит `id`, `source`, `externalId`, `title`, `externalUrl`, `employerName`, `salaryText`, `location`, `firstSeenAt`, `lastSeenAt`, `createdAt` и `updatedAt`, а отсутствующие необязательные значения равны `null`
+- **THEN** объект содержит `id`, `source`, `externalId`, `title`, `externalUrl`, `employerName`, `salaryText`, `location`, `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount`, `firstSeenAt`, `lastSeenAt`, `createdAt` и `updatedAt`, а отсутствующие необязательные значения равны `null`
+
+#### Scenario: Новая дата и счётчики
+- **WHEN** при сборе у вакансии были сохранены `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount` и `totalResponsesCount`
+- **THEN** ответ каталога содержит эти значения в соответствующих полях
+
+#### Scenario: Неполные поля вакансии
+- **WHEN** у сохранённой вакансии `title`, `employerName`, `salaryText`, `location`, даты или счётчики равны `null`
+- **THEN** API возвращает `null` в соответствующих полях и не подставляет выдуманные значения
+
+#### Scenario: Сырые данные не отдаются
+- **WHEN** у вакансии сохранён `sourceData`
+- **THEN** ответ `GET /api/v1/vacancies` не содержит поле `sourceData`
 
 #### Scenario: Некорректные параметры пагинации
 - **WHEN** `page` равен 0, либо `page` или `limit` не является целым числом, либо `limit` меньше 1 или больше 100
@@ -53,11 +65,11 @@
 - **THEN** они упорядочены по `id` по убыванию, а соседние страницы не теряют и не дублируют их
 
 ### Requirement: Страница каталога вакансий в Collector Admin
-Collector Admin SHALL предоставлять страницу каталога вакансий по маршруту `/vacancies`, получающую данные из `GET /api/v1/vacancies`. Страница SHALL показывать таблицу с колонками: название (ссылка на `externalUrl`), работодатель, зарплата, локация, время первого обнаружения и время последнего обнаружения. Пустые значения `employerName`, `salaryText` и `location` MUST отображаться как отсутствие значения, без подстановки выдуманных данных. Страница SHALL различать загрузку, пустой каталог и ошибку API, MUST давать повторить неудачную загрузку и MUST NOT показывать пустой каталог вместо ошибки. Строка таблицы MUST NOT открывать карточку вакансии или запускать загрузку её деталей; ссылка на оригинал остаётся единственным действием в строке.
+Collector Admin SHALL предоставлять страницу каталога вакансий по маршруту `/vacancies`, получающую данные из `GET /api/v1/vacancies`. Страница SHALL показывать таблицу с колонками: название (ссылка на `externalUrl`), работодатель, зарплата, локация, дата публикации (`publishedAt`), счётчики откликов (`responsesCount` и `totalResponsesCount`), время первого обнаружения и время последнего обнаружения. Пустые значения `employerName`, `salaryText`, `location`, `publishedAt`, `responsesCount` и `totalResponsesCount` MUST отображаться как отсутствие значения, без подстановки выдуманных данных. Если `title` равен `null`, ячейка названия SHALL оставаться ссылкой на `externalUrl` с текстом-заглушкой «Без названия». Сырой `sourceData` MUST NOT отображаться. Страница SHALL различать загрузку, пустой каталог и ошибку API, MUST давать повторить неудачную загрузку и MUST NOT показывать пустой каталог вместо ошибки. Строка таблицы MUST NOT открывать карточку вакансии или запускать загрузку её деталей; ссылка на оригинал остаётся единственным действием в строке.
 
 #### Scenario: Отображение каталога
 - **WHEN** администратор открывает `/vacancies`, а API возвращает страницу с вакансиями
-- **THEN** интерфейс показывает таблицу, где у каждой вакансии есть название со ссылкой на `externalUrl`, работодатель, зарплата, локация и время первого и последнего обнаружения
+- **THEN** интерфейс показывает таблицу, где у каждой вакансии есть название со ссылкой на `externalUrl`, работодатель, зарплата, локация, дата публикации, два счётчика откликов и время первого и последнего обнаружения
 
 #### Scenario: Пустой каталог
 - **WHEN** API возвращает `items: []` и `total: 0`
@@ -72,8 +84,16 @@ Collector Admin SHALL предоставлять страницу каталог
 - **THEN** интерфейс показывает состояние загрузки, а не пустой каталог
 
 #### Scenario: Отсутствующие значения
-- **WHEN** у вакансии `employerName`, `salaryText` или `location` равны `null`
+- **WHEN** у вакансии `employerName`, `salaryText`, `location`, `publishedAt`, `responsesCount` или `totalResponsesCount` равны `null`
 - **THEN** соответствующие ячейки показывают отсутствие значения и не отображают выдуманные или подставленные данные
+
+#### Scenario: Пустое название
+- **WHEN** у вакансии `title` равен `null`
+- **THEN** ячейка названия показывает ссылку на `externalUrl` с текстом «Без названия» вместо пустого текста
+
+#### Scenario: Новые колонки
+- **WHEN** API возвращает вакансию с `publishedAt`, `responsesCount` и `totalResponsesCount`
+- **THEN** таблица показывает дату публикации и оба счётчика в соответствующих колонках
 
 #### Scenario: Клик по строке
 - **WHEN** администратор кликает по строке таблицы вне ссылки на оригинал

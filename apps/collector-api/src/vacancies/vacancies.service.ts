@@ -4,8 +4,10 @@ import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
 import type { CatalogQuery } from './vacancy.validation.js';
 
+export type CatalogVacancy = Omit<Vacancy, 'sourceData'>;
+
 export interface VacancyPage {
-  items: Vacancy[];
+  items: CatalogVacancy[];
   total: number;
   page: number;
   limit: number;
@@ -18,7 +20,25 @@ export class VacanciesService {
   async list({ page, limit }: CatalogQuery): Promise<VacancyPage> {
     const [items, totalRows] = await Promise.all([
       this.database.db
-        .select()
+        .select({
+          id: vacancies.id,
+          source: vacancies.source,
+          externalId: vacancies.externalId,
+          title: vacancies.title,
+          externalUrl: vacancies.externalUrl,
+          employerName: vacancies.employerName,
+          salaryText: vacancies.salaryText,
+          location: vacancies.location,
+          publishedAt: vacancies.publishedAt,
+          sourceCreatedAt: vacancies.sourceCreatedAt,
+          lastChangedAt: vacancies.lastChangedAt,
+          responsesCount: vacancies.responsesCount,
+          totalResponsesCount: vacancies.totalResponsesCount,
+          firstSeenAt: vacancies.firstSeenAt,
+          lastSeenAt: vacancies.lastSeenAt,
+          createdAt: vacancies.createdAt,
+          updatedAt: vacancies.updatedAt,
+        })
         .from(vacancies)
         .orderBy(desc(vacancies.firstSeenAt), desc(vacancies.id))
         .limit(limit)

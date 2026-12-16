@@ -17,27 +17,61 @@ import {
 } from '../db/schema.js';
 import { SearchesService } from '../searches/searches.service.js';
 import type { SearchFilters } from '../searches/search.validation.js';
-import { HhConnectorClient, HhConnectorError, type VacancyCard } from './hh-connector.client.js';
+import {
+  HhConnectorClient,
+  HhConnectorError,
+  readConnectorIssues,
+  type ConnectorPage,
+  type VacancyCard,
+} from './hh-connector.client.js';
 
 const HH_SOURCE = 'hh';
 
 class RunGoneError extends Error {}
 
-function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
-  return vacancy.title !== card.title
-    || vacancy.externalUrl !== card.url
-    || vacancy.employerName !== card.employerName
-    || vacancy.salaryText !== card.salaryText
-    || vacancy.location !== card.location;
+function toDate(value: string | null): Date | null {
+  return value === null ? null : new Date(value);
 }
 
-function cardValues(card: VacancyCard, now: Date) {
+function normalizedCardValues(card: VacancyCard) {
   return {
     title: card.title,
     externalUrl: card.url,
     employerName: card.employerName,
     salaryText: card.salaryText,
     location: card.location,
+    publishedAt: toDate(card.publishedAt),
+    sourceCreatedAt: toDate(card.createdAt),
+    lastChangedAt: toDate(card.lastChangedAt),
+    responsesCount: card.responsesCount,
+    totalResponsesCount: card.totalResponsesCount,
+  };
+}
+
+function sameInstant(left: Date | null, right: Date | null): boolean {
+  return left === null
+    ? right === null
+    : right !== null && left.getTime() === right.getTime();
+}
+
+function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
+  const fields = normalizedCardValues(card);
+  return vacancy.title !== fields.title
+    || vacancy.externalUrl !== fields.externalUrl
+    || vacancy.employerName !== fields.employerName
+    || vacancy.salaryText !== fields.salaryText
+    || vacancy.location !== fields.location
+    || !sameInstant(vacancy.publishedAt, fields.publishedAt)
+    || !sameInstant(vacancy.sourceCreatedAt, fields.sourceCreatedAt)
+    || !sameInstant(vacancy.lastChangedAt, fields.lastChangedAt)
+    || vacancy.responsesCount !== fields.responsesCount
+    || vacancy.totalResponsesCount !== fields.totalResponsesCount;
+}
+
+function cardValues(card: VacancyCard, now: Date) {
+  return {
+    ...normalizedCardValues(card),
+    sourceData: card.sourceData,
     lastSeenAt: now,
   };
 }
@@ -122,6 +156,7 @@ export class CollectionService implements OnModuleInit {
         }
 
         const connectorPage = await this.connector.fetchPage(filters, page);
+        this.logIssues(runId, connectorPage);
         const cards: VacancyCard[] = [];
         for (const card of connectorPage.items) {
           if (seenExternalIds.has(card.id)) {
@@ -134,6 +169,10 @@ export class CollectionService implements OnModuleInit {
         await this.savePage(runId, searchId, cards);
         pagesSaved += 1;
 
+        if (connectorPage.hasNextPage === null) {
+          await this.markFinished(runId, 'partial', 'PAGINATION_UNKNOWN');
+          return;
+        }
         if (!connectorPage.hasNextPage) {
           await this.markFinished(runId, 'success', null);
           return;
@@ -159,6 +198,18 @@ export class CollectionService implements OnModuleInit {
         );
       }
       await this.markFinished(runId, pagesSaved > 0 ? 'partial' : 'failed', errorMessage);
+    }
+  }
+
+  private logIssues(runId: string, page: ConnectorPage): void {
+    for (const issue of readConnectorIssues(page)) {
+      const message = `Collection run ${runId}: HH Connector issue ${issue.code} `
+        + `(${issue.severity}) field=${issue.field} page=${issue.pageUrl}`;
+      if (issue.severity === 'error') {
+        this.logger.error(message);
+      } else {
+        this.logger.warn(message);
+      }
     }
   }
 

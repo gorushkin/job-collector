@@ -137,6 +137,32 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     ]);
   });
 
+  it('returns expanded nullable fields and omits sourceData', async () => {
+    await db.insert(vacancies).values(values({
+      title: null,
+      publishedAt: new Date('2026-05-01T00:00:00.000Z'),
+      sourceCreatedAt: new Date('2026-04-01T00:00:00.000Z'),
+      lastChangedAt: new Date('2026-05-02T00:00:00.000Z'),
+      responsesCount: 14,
+      totalResponsesCount: 302,
+      sourceData: { vacancyId: 123, nested: { ok: true } },
+    }));
+
+    const response = await request(server).get('/api/v1/vacancies').expect(200);
+
+    expect(vacancyPageResponseSchema.safeParse(response.body).success).toBe(true);
+    const item = response.body.items[0];
+    expect(item).toMatchObject({
+      title: null,
+      publishedAt: '2026-05-01T00:00:00.000Z',
+      sourceCreatedAt: '2026-04-01T00:00:00.000Z',
+      lastChangedAt: '2026-05-02T00:00:00.000Z',
+      responsesCount: 14,
+      totalResponsesCount: 302,
+    });
+    expect(item).not.toHaveProperty('sourceData');
+  });
+
   it('returns an empty catalog and an empty page beyond the last vacancy', async () => {
     const empty = await request(server).get('/api/v1/vacancies').expect(200);
     expect(empty.body).toEqual({ items: [], total: 0, page: 1, limit: 20 });

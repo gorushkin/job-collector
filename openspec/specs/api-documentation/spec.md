@@ -43,3 +43,29 @@ OpenAPI-документ SHALL включать каждый действующ�
 #### Scenario: Новый маршрут или изменённый контракт
 - **WHEN** в Collector API добавляют маршрут или меняют принимаемое поле, ответ либо статус
 - **THEN** проверка проекта выявляет отсутствие или несоответствие соответствующего описания OpenAPI до завершения изменения
+
+### Requirement: Документирование полей карточки вакансии
+OpenAPI-схема ответа `GET /api/v1/vacancies` SHALL включать поля `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount` и `totalResponsesCount` и SHALL описывать `title` как nullable. Документ MUST NOT описывать `sourceData` как поле ответа каталога. Ограничения полей MUST соответствовать фактическому ответу Collector API.
+
+#### Scenario: Расширенная схема каталога
+- **WHEN** клиент получает `/docs-json`
+- **THEN** схема элемента `items` у `GET /api/v1/vacancies` содержит `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount` и `totalResponsesCount`
+
+#### Scenario: Nullable title
+- **WHEN** разработчик смотрит схему ответа каталога
+- **THEN** поле `title` описано как допускающее `null`
+
+#### Scenario: sourceData не входит в ответ каталога
+- **WHEN** разработчик смотрит схему ответа `GET /api/v1/vacancies`
+- **THEN** поле `sourceData` в ней отсутствует
+
+### Requirement: Документирование маршрута диагностики HH Connector
+OpenAPI-документ SHALL описывать `GET /api/v1/hh-connector/diagnostics` с успешным ответом `200` и схемой `startedAt`, `summary` и `history`, а также ошибкой `502` с кодами `HH_CONNECTOR_UNAVAILABLE`, `HH_CONNECTOR_TIMEOUT`, `HH_CONNECTOR_HTTP_<status>` и `HH_CONNECTOR_INVALID_RESPONSE`. Описание MUST соответствовать фактическому ответу Collector API и не должно раскрывать API-ключ или базовый адрес коннектора.
+
+#### Scenario: Маршрут диагностики в OpenAPI
+- **WHEN** клиент получает `/docs-json`
+- **THEN** документ содержит `GET` для `/api/v1/hh-connector/diagnostics`, схему ответа со `startedAt`, `summary` и `history` и ошибку `502`
+
+#### Scenario: Секреты в документации
+- **WHEN** разработчик смотрит описание маршрута диагностики
+- **THEN** документация не содержит API-ключ или базовый адрес HH Connector

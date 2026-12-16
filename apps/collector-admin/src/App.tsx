@@ -1,4 +1,5 @@
 import { Link, Outlet } from '@tanstack/react-router';
+import { DiagnosticsDialog } from './diagnostics/DiagnosticsDialog';
 
 const navLinkClass = 'rounded-md px-3 py-1.5 text-sm transition-colors';
 
@@ -11,23 +12,26 @@ export function App() {
             <span className="font-heading text-lg font-semibold">Job Hunter</span>
             <span className="text-sm text-muted-foreground">Collector Admin</span>
           </div>
-          <nav className="flex items-center gap-1" aria-label="Основная навигация">
-            <Link
-              to="/searches"
-              inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
-              activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
-            >
-              Поиски
-            </Link>
-            <Link
-              to="/vacancies"
-              search={{ page: 1 }}
-              inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
-              activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
-            >
-              Вакансии
-            </Link>
-          </nav>
+          <div className="flex items-center gap-2">
+            <nav className="flex items-center gap-1" aria-label="Основная навигация">
+              <Link
+                to="/searches"
+                inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
+                activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
+              >
+                Поиски
+              </Link>
+              <Link
+                to="/vacancies"
+                search={{ page: 1 }}
+                inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
+                activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
+              >
+                Вакансии
+              </Link>
+            </nav>
+            <DiagnosticsDialog />
+          </div>
         </div>
       </header>
 

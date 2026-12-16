@@ -22,6 +22,13 @@
       "when": 1797358794376,
       "tag": "0002_purple_cerise",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797406467888,
+      "tag": "0003_hh_connector_vacancy_fields",
+      "breakpoints": true
     }
   ]
 }

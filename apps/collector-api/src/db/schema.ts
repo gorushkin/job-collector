@@ -37,11 +37,17 @@ export const vacancies = pgTable('vacancies', {
   id: uuid('id').primaryKey().defaultRandom(),
   source: text('source').notNull(),
   externalId: text('external_id').notNull(),
-  title: text('title').notNull(),
+  title: text('title'),
   externalUrl: text('external_url').notNull(),
   employerName: text('employer_name'),
   salaryText: text('salary_text'),
   location: text('location'),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  sourceCreatedAt: timestamp('source_created_at', { withTimezone: true }),
+  lastChangedAt: timestamp('last_changed_at', { withTimezone: true }),
+  responsesCount: integer('responses_count'),
+  totalResponsesCount: integer('total_responses_count'),
+  sourceData: jsonb('source_data').$type<Record<string, unknown>>(),
   firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -49,6 +55,11 @@ export const vacancies = pgTable('vacancies', {
 }, (table) => [
   uniqueIndex('vacancies_source_external_id_unique').on(table.source, table.externalId),
   index('vacancies_first_seen_at_id_idx').on(table.firstSeenAt, table.id),
+  check('vacancies_responses_count_non_negative', sql`${table.responsesCount} >= 0`),
+  check(
+    'vacancies_total_responses_count_non_negative',
+    sql`${table.totalResponsesCount} >= 0`,
+  ),
 ]);
 
 export type Vacancy = typeof vacancies.$inferSelect;

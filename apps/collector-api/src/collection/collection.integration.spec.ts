@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { Module, type INestApplication } from '@nestjs/common';
+import { Logger, Module, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import request from 'supertest';
@@ -77,11 +77,21 @@ function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
     employerName: 'Example',
     salaryText: null,
     location: null,
+    publishedAt: null,
+    createdAt: null,
+    lastChangedAt: null,
+    responsesCount: null,
+    totalResponsesCount: null,
+    sourceData: null,
     ...overrides,
   };
 }
 
-function connectorPage(items: VacancyCard[], hasNextPage: boolean, page = 0): ConnectorPage {
+function connectorPage(
+  items: VacancyCard[],
+  hasNextPage: boolean | null,
+  page = 0,
+): ConnectorPage {
   return { items, page, hasNextPage };
 }
 
@@ -225,6 +235,202 @@ describe('manual collection runs with PostgreSQL', () => {
       enabled: false,
       lastRun: { id: started.id, status: 'success' },
     });
+  });
+
+  it('stores the expanded card and accepts a missing title', async () => {
+    const id = newExternalId();
+    const sourceData = { vacancyId: 140461136, nested: { ok: true } };
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, {
+      title: null,
+      employerName: null,
+      publishedAt: '2026-12-14T10:00:00.000Z',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      lastChangedAt: '2026-12-15T10:00:00.000Z',
+      responsesCount: 14,
+      totalResponsesCount: 302,
+      sourceData,
+    })], false));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 1,
+    });
+    const saved = await pool.query(
+      `SELECT title, employer_name, published_at, source_created_at, last_changed_at,
+              responses_count, total_responses_count, source_data
+       FROM vacancies WHERE external_id = $1`,
+      [id],
+    );
+    expect(saved.rows[0]).toMatchObject({
+      title: null,
+      employer_name: null,
+      responses_count: 14,
+      total_responses_count: 302,
+      source_data: sourceData,
+    });
+    expect((saved.rows[0].published_at as Date).toISOString())
+      .toBe('2026-12-14T10:00:00.000Z');
+    expect((saved.rows[0].source_created_at as Date).toISOString())
+      .toBe('2026-12-01T10:00:00.000Z');
+    expect((saved.rows[0].last_changed_at as Date).toISOString())
+      .toBe('2026-12-15T10:00:00.000Z');
+  });
+
+  it('logs recognized connector issues without failing the run', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const logWarn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const id = newExternalId();
+      fetchPage.mockResolvedValueOnce({
+        ...connectorPage([card(id)], false),
+        issues: [
+          {
+            severity: 'error',
+            code: 'HH_FIELD_MISSING',
+            field: 'title',
+            pageUrl: 'https://hh.ru/search/vacancy?page=0',
+          },
+          {
+            severity: 'warning',
+            code: 'HH_NODE_MISSING',
+            field: 'employerName',
+            pageUrl: 'https://hh.ru/search/vacancy?page=0',
+          },
+          { unexpected: true },
+        ],
+        diagnostics: { summary: [] },
+      });
+      const search = await createSearch();
+
+      const started = await startRun(search.id);
+      const finished = await waitForRun(search.id, started.id as string);
+
+      expect(finished.status).toBe('success');
+      expect(logError).toHaveBeenCalledWith(expect.stringContaining('HH_FIELD_MISSING'));
+      expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('HH_NODE_MISSING'));
+      expect(logError.mock.calls.flat().join('\n'))
+        .not.toContain('collection-integration-test-key');
+    } finally {
+      logError.mockRestore();
+      logWarn.mockRestore();
+    }
+  });
+
+  it('marks the run partial with PAGINATION_UNKNOWN when pagination is unknown', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id)], null));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'partial',
+      pagesFetched: 1,
+      fetchedCount: 1,
+      insertedCount: 1,
+      updatedCount: 0,
+      unchangedCount: 0,
+      error: 'PAGINATION_UNKNOWN',
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    const vacancy = await pool.query('SELECT id FROM vacancies WHERE external_id = $1', [id]);
+    expect(vacancy.rows).toHaveLength(1);
+  });
+
+  it('keeps saved pages when a later page reports unknown pagination', async () => {
+    const idA = newExternalId();
+    const idB = newExternalId();
+    fetchPage
+      .mockResolvedValueOnce(connectorPage([card(idA)], true, 0))
+      .mockResolvedValueOnce(connectorPage([card(idB)], null, 1));
+    const search = await createSearch();
+
+    const started = await startRun(search.id);
+    const finished = await waitForRun(search.id, started.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'partial',
+      pagesFetched: 2,
+      fetchedCount: 2,
+      insertedCount: 2,
+      error: 'PAGINATION_UNKNOWN',
+    });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    const vacancies = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM vacancies WHERE external_id = ANY($1)',
+      [[idA, idB]],
+    );
+    expect(vacancies.rows[0].count).toBe(2);
+  });
+
+  it('counts a change to a new normalized field as an update', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { responsesCount: 1 })], false));
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { responsesCount: 2 })], false));
+    const second = await startRun(search.id);
+    const finished = await waitForRun(search.id, second.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 1,
+      unchangedCount: 0,
+    });
+    const saved = await pool.query(
+      'SELECT responses_count FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(saved.rows[0].responses_count).toBe(2);
+  });
+
+  it('does not count a sourceData-only change as an update', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { sourceData: { version: 1 } })], false),
+    );
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    const before = await pool.query(
+      'SELECT updated_at, source_data FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    await delay(20);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { sourceData: { version: 2 } })], false),
+    );
+    const second = await startRun(search.id);
+    const finished = await waitForRun(search.id, second.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 1,
+    });
+    const after = await pool.query(
+      'SELECT updated_at, source_data FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(after.rows[0].updated_at).getTime())
+      .toBe(new Date(before.rows[0].updated_at).getTime());
+    expect(after.rows[0].source_data).toEqual({ version: 1 });
   });
 
   it('counts unchanged and updated vacancies on repeated runs and returns the latest lastRun', async () => {

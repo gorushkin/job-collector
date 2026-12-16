@@ -6,11 +6,16 @@ export interface Vacancy {
   id: string;
   source: string;
   externalId: string;
-  title: string;
+  title: string | null;
   externalUrl: string;
   employerName: string | null;
   salaryText: string | null;
   location: string | null;
+  publishedAt: string | null;
+  sourceCreatedAt: string | null;
+  lastChangedAt: string | null;
+  responsesCount: number | null;
+  totalResponsesCount: number | null;
   firstSeenAt: string;
   lastSeenAt: string;
   createdAt: string;

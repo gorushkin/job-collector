@@ -8,17 +8,25 @@ import { SearchesService } from './searches/searches.service.js';
 import { configureSwagger } from './swagger.js';
 import { RunsController } from './collection/runs.controller.js';
 import { CollectionService } from './collection/collection.service.js';
+import { HhConnectorDiagnosticsController } from './collection/hh-connector-diagnostics.controller.js';
+import { HhConnectorDiagnosticsService } from './collection/hh-connector-diagnostics.service.js';
 import { VacanciesController } from './vacancies/vacancies.controller.js';
 import { VacanciesService } from './vacancies/vacancies.service.js';
 
 class TestModule {}
 
 Module({
-  controllers: [SearchesController, RunsController, VacanciesController],
+  controllers: [
+    SearchesController,
+    RunsController,
+    VacanciesController,
+    HhConnectorDiagnosticsController,
+  ],
   providers: [
     { provide: SearchesService, useValue: {} },
     { provide: CollectionService, useValue: {} },
     { provide: VacanciesService, useValue: {} },
+    { provide: HhConnectorDiagnosticsService, useValue: {} },
   ],
 })(TestModule);
 
@@ -85,8 +93,10 @@ describe('OpenAPI operations', () => {
     const runStart = body.paths['/api/v1/searches/{id}/runs'];
     const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
     const catalog = body.paths['/api/v1/vacancies'];
+    const diagnostics = body.paths['/api/v1/hh-connector/diagnostics'];
 
     expect(Object.keys(body.paths).sort()).toEqual([
+      '/api/v1/hh-connector/diagnostics',
       '/api/v1/searches',
       '/api/v1/searches/{id}',
       '/api/v1/searches/{id}/runs',
@@ -98,6 +108,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runStart)).toEqual(['post']);
     expect(Object.keys(runItem)).toEqual(['get']);
     expect(Object.keys(catalog)).toEqual(['get']);
+    expect(Object.keys(diagnostics)).toEqual(['get']);
     expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400']);
     expect(Object.keys(collection.get.responses)).toEqual(['200']);
     expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '404']);
@@ -106,6 +117,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '404', '409']);
     expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '404']);
     expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400']);
+    expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '502']);
 
     for (const operation of [item.get, item.patch, item.delete]) {
       expect(operation.parameters).toEqual(expect.arrayContaining([
@@ -162,14 +174,32 @@ describe('OpenAPI operations', () => {
     expect(catalogPage.properties.items.items.required).toEqual(
       expect.arrayContaining([
         'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
-        'salaryText', 'location', 'firstSeenAt', 'lastSeenAt', 'createdAt', 'updatedAt',
+        'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
+        'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
+        'createdAt', 'updatedAt',
       ]),
     );
+    expect(catalogPage.properties.items.items.properties.title.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.publishedAt.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.sourceCreatedAt.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.lastChangedAt.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.responsesCount.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.totalResponsesCount.nullable).toBe(true);
+    expect(catalogPage.properties.items.items.properties.sourceData).toBeUndefined();
     expect(catalogPage.properties.items.items.properties.employerName.type).toBe('string');
     expect(catalogPage.properties.items.items.properties.employerName.nullable).toBe(true);
     expect(catalog.get.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_CATALOG_QUERY',
     ]);
+    const diagnosticsSnapshot = diagnostics.get.responses['200'].content['application/json'].schema;
+    expect(diagnosticsSnapshot.required).toEqual(['startedAt', 'summary', 'history']);
+    expect(diagnosticsSnapshot.properties.summary.type).toBe('array');
+    expect(diagnosticsSnapshot.properties.history.type).toBe('array');
+    expect(diagnostics.get.responses['502'].content['application/json'].schema.required).toEqual([
+      'errorCode', 'message', 'statusCode', 'error',
+    ]);
+    expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_BASE_URL');
+    expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_API_KEY');
     expect(item.delete.responses['204'].content).toBeUndefined();
     expect(collection.post.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_SEARCH_CONFIGURATION',

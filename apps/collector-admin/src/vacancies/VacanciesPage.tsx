@@ -113,6 +113,9 @@ export function VacanciesPage() {
                   <TableHead>Работодатель</TableHead>
                   <TableHead>Зарплата</TableHead>
                   <TableHead>Локация</TableHead>
+                  <TableHead>Опубликована</TableHead>
+                  <TableHead>Отклики</TableHead>
+                  <TableHead>Всего откликов</TableHead>
                   <TableHead>Впервые найдена</TableHead>
                   <TableHead>Последний раз найдена</TableHead>
                 </TableRow>
@@ -127,12 +130,15 @@ export function VacanciesPage() {
                         rel="noopener noreferrer"
                         className="underline-offset-4 hover:underline"
                       >
-                        {vacancy.title}
+                        {vacancy.title ?? 'Без названия'}
                       </a>
                     </TableCell>
                     <TableCell>{vacancy.employerName ?? '—'}</TableCell>
                     <TableCell>{vacancy.salaryText ?? '—'}</TableCell>
                     <TableCell>{vacancy.location ?? '—'}</TableCell>
+                    <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
+                    <TableCell>{vacancy.responsesCount ?? '—'}</TableCell>
+                    <TableCell>{vacancy.totalResponsesCount ?? '—'}</TableCell>
                     <TableCell>{formatDateTime(vacancy.firstSeenAt) ?? '—'}</TableCell>
                     <TableCell>{formatDateTime(vacancy.lastSeenAt) ?? '—'}</TableCell>
                   </TableRow>

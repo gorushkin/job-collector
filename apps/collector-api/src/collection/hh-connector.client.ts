@@ -5,23 +5,96 @@ import type { SearchFilters } from '../searches/search.validation.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
+const nullableIsoDateTime = z.iso.datetime().nullable();
+
 const vacancyCardSchema = z.object({
   id: z.string().min(1),
-  title: z.string(),
+  title: z.string().nullable(),
   url: z.string().min(1),
-  employerName: z.string(),
+  employerName: z.string().nullable(),
   salaryText: z.string().nullable(),
   location: z.string().nullable(),
+  publishedAt: nullableIsoDateTime,
+  createdAt: nullableIsoDateTime,
+  lastChangedAt: nullableIsoDateTime,
+  responsesCount: z.number().int().nonnegative().nullable(),
+  totalResponsesCount: z.number().int().nonnegative().nullable(),
+  sourceData: z.record(z.string(), z.unknown()).nullable(),
 });
 
 const connectorPageSchema = z.object({
   items: z.array(vacancyCardSchema),
   page: z.number().int().nonnegative(),
-  hasNextPage: z.boolean(),
+  hasNextPage: z.boolean().nullable(),
+  issues: z.unknown().optional(),
+  diagnostics: z.unknown().optional(),
+});
+
+const connectorIssueSchema = z.object({
+  severity: z.enum(['warning', 'error']),
+  code: z.string(),
+  field: z.string(),
+  pageUrl: z.string(),
+});
+
+const diagnosticSeveritySchema = z.enum(['warning', 'error']);
+
+const diagnosticIssueSchema = z.object({
+  severity: diagnosticSeveritySchema,
+  code: z.string(),
+  field: z.string(),
+  sourcePath: z.string().nullable(),
+  pageUrl: z.string(),
+  page: z.number().int().nonnegative().optional(),
+  vacancyId: z.string().optional(),
+  cardIndex: z.number().int().nonnegative().optional(),
+});
+
+const diagnosticSearchContextSchema = z.object({
+  text: z.string(),
+  page: z.number().int().nonnegative(),
+  filters: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+});
+
+const diagnosticSummaryEntrySchema = z.object({
+  severity: diagnosticSeveritySchema,
+  code: z.string(),
+  field: z.string(),
+  sourcePath: z.string().nullable(),
+  occurrences: z.number().int().positive(),
+  firstSeenAt: z.iso.datetime(),
+  lastSeenAt: z.iso.datetime(),
+  lastExampleUrl: z.string(),
+});
+
+const diagnosticHistoryEntrySchema = z.object({
+  issue: diagnosticIssueSchema,
+  requestedUrl: z.string(),
+  search: diagnosticSearchContextSchema.optional(),
+  observedAt: z.iso.datetime(),
+  occurrences: z.number().int().positive(),
+});
+
+export const connectorDiagnosticsSchema = z.object({
+  startedAt: z.iso.datetime(),
+  summary: z.array(diagnosticSummaryEntrySchema),
+  history: z.array(diagnosticHistoryEntrySchema),
 });
 
 export type VacancyCard = z.infer<typeof vacancyCardSchema>;
 export type ConnectorPage = z.infer<typeof connectorPageSchema>;
+export type ConnectorIssue = z.infer<typeof connectorIssueSchema>;
+export type ConnectorDiagnostics = z.infer<typeof connectorDiagnosticsSchema>;
+
+export function readConnectorIssues(page: ConnectorPage): ConnectorIssue[] {
+  if (!Array.isArray(page.issues)) {
+    return [];
+  }
+  return page.issues.flatMap((issue) => {
+    const parsed = connectorIssueSchema.safeParse(issue);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 export class HhConnectorError extends Error {
   constructor(public readonly code: string) {
@@ -43,9 +116,13 @@ function isTimeout(error: unknown): boolean {
     && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
-function buildSearchUrl(baseUrl: string, filters: SearchFilters, page: number): URL {
+function buildConnectorUrl(baseUrl: string, path: string): URL {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const url = new URL('api/v1/vacancies', base);
+  return new URL(path, base);
+}
+
+function buildSearchUrl(baseUrl: string, filters: SearchFilters, page: number): URL {
+  const url = buildConnectorUrl(baseUrl, 'api/v1/vacancies');
 
   url.searchParams.set('text', filters.text);
   if (filters.excluded_text !== undefined) {
@@ -83,9 +160,31 @@ export class HhConnectorClient {
   constructor(private readonly configService: CollectorConfigService) {}
 
   async fetchPage(filters: SearchFilters, page: number): Promise<ConnectorPage> {
-    const { hhConnectorBaseUrl, hhConnectorApiKey } = this.configService.config;
+    const { hhConnectorBaseUrl } = this.configService.config;
     const url = buildSearchUrl(hhConnectorBaseUrl, filters, page);
 
+    const payload = await this.requestJson(url, true);
+    const parsed = connectorPageSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
+    }
+    return parsed.data;
+  }
+
+  async fetchDiagnostics(): Promise<ConnectorDiagnostics> {
+    const { hhConnectorBaseUrl } = this.configService.config;
+    const url = buildConnectorUrl(hhConnectorBaseUrl, 'api/v1/upstream-diagnostics');
+
+    const payload = await this.requestJson(url, false);
+    const parsed = connectorDiagnosticsSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
+    }
+    return parsed.data;
+  }
+
+  private async requestJson(url: URL, useUpstreamErrorCode: boolean): Promise<unknown> {
+    const { hhConnectorApiKey } = this.configService.config;
     let response: Response;
     try {
       response = await fetch(url, {
@@ -102,6 +201,9 @@ export class HhConnectorClient {
     }
 
     if (!response.ok) {
+      if (!useUpstreamErrorCode) {
+        throw new HhConnectorError(`HH_CONNECTOR_HTTP_${response.status}`);
+      }
       let payload: unknown;
       try {
         payload = await response.json();
@@ -120,10 +222,6 @@ export class HhConnectorClient {
       throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
     }
 
-    const parsed = connectorPageSchema.safeParse(payload);
-    if (!parsed.success) {
-      throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
-    }
-    return parsed.data;
+    return payload;
   }
 }
