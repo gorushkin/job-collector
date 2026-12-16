@@ -4,5 +4,6 @@
 **/.env.*
 **/.vite
 .git
+.pnpm-store
 openspec
 docs

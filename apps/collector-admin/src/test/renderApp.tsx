@@ -4,12 +4,13 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { parseSearchParams, stringifySearchParams } from '../lib/searchParams';
 import { routeTree } from '../router';
 
-export function renderApp(initialEntries: string[] = ['/searches']) {
+export function renderApp(initialEntries: string[] = ['/searches'], basepath?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const history = createMemoryHistory({ initialEntries });
   const router = createRouter({
     routeTree,
     history,
+    ...(basepath === undefined ? {} : { basepath }),
     parseSearch: parseSearchParams,
     stringifySearch: stringifySearchParams,
   });

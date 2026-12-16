@@ -18,7 +18,7 @@ services:
       retries: 10
     restart: unless-stopped
 
-  api:
+  job-collector:
     build:
       context: .
       dockerfile: apps/collector-api/Dockerfile

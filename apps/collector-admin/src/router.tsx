@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { App } from './App';
+import { normalizeBasePath } from './lib/basePath';
 import { parseSearchParams, stringifySearchParams } from './lib/searchParams';
 import { SearchPage } from './search/SearchPage';
 import { validateSearchPage } from './search/pageSearch';
@@ -46,6 +47,7 @@ export const routeTree = rootRoute.addChildren([
 
 export const router = createRouter({
   routeTree,
+  basepath: normalizeBasePath(import.meta.env.BASE_URL),
   parseSearch: parseSearchParams,
   stringifySearch: stringifySearchParams,
 });

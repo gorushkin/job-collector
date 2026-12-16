@@ -1,4 +1,5 @@
 import { getStoredApiKey, rejectApiKey } from '../auth/apiKey';
+import { withBasePath } from '../lib/basePath';
 
 interface ApiErrorBody {
   message?: string;
@@ -22,7 +23,7 @@ export async function request<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   const apiKey = options.apiKey ?? getStoredApiKey();
-  const response = await fetch(new URL(path, window.location.href), {
+  const response = await fetch(new URL(withBasePath(path), window.location.href), {
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),

@@ -36,7 +36,7 @@ dev-db-down: check-dev-env
 	@$(DEV_COMPOSE) down
 
 prod-build: check-prod-env
-	@$(PROD_COMPOSE) build api migrate
+	@$(PROD_COMPOSE) build job-collector migrate
 
 prod-db-up: check-prod-env
 	@$(PROD_COMPOSE) up -d --wait postgres
@@ -45,11 +45,11 @@ prod-migrate: check-prod-env
 	@$(PROD_COMPOSE) run --rm migrate
 
 prod-up: check-prod-env
-	@$(PROD_COMPOSE) stop api
+	@$(PROD_COMPOSE) stop job-collector
 	@$(MAKE) prod-build
 	@$(MAKE) prod-db-up
 	@$(MAKE) prod-migrate
-	@$(PROD_COMPOSE) up -d --wait --no-deps api
+	@$(PROD_COMPOSE) up -d --wait --no-deps job-collector
 
 prod-status: check-prod-env
 	@$(PROD_COMPOSE) ps
