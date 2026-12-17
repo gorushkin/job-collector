@@ -87,11 +87,11 @@ Vite dev server SHALL обслуживать Collector Admin по `/job-collecto
 - **THEN** запрос обрабатывается без необходимости префикса `/job-collector/` и без сборки Admin
 
 ### Requirement: Идентичность проекта и границы репозитория
-Проект SHALL называться Job Collector. Корневой пакет MUST иметь имя `job-collector`, а workspace-пакеты — `api` и `admin` в каталогах `apps/api` и `apps/admin`. Репозиторий SHALL содержать только приложения Collector API и Collector Admin — серверную часть с базой данных и административный фронтенд для неё. Клиентские приложения `job-hunter` и их маршруты MUST NOT входить в этот репозиторий. Публичный базовый путь приложения MUST оставаться `/job-collector/`, внутренние маршруты Collector API — `/api/v1/...`, а префикс `/job-hunter` MUST NOT использоваться. Collector Admin SHALL показывать название `Job Collector` в заголовке окна и шапке. Текущая документация репозитория SHALL называть проект Job Collector и фиксировать, что оно заменило название Job Hunter, а `job-hunter` не входит в этот репозиторий; исторические документы, артефакты завершённых change и архив MUST NOT переписываться.
+Проект SHALL называться Job Collector. Корневой пакет MUST иметь имя `job-collector`, а workspace-пакеты — `api` и `admin` в каталогах `apps/api` и `apps/admin`. Репозиторий SHALL содержать только приложения Collector API и Collector Admin — серверную часть с базой данных и административный фронтенд для неё. Публичный базовый путь приложения MUST оставаться `/job-collector/`, внутренние маршруты Collector API — `/api/v1/...`, а префикс `/job-hunter` MUST NOT использоваться. Collector Admin SHALL показывать название `Job Collector` в заголовке окна и шапке. Текущая документация репозитория SHALL называть проект Job Collector и фиксировать, что оно заменило название Job Hunter; исторические документы, артефакты завершённых change и архив MUST NOT переписываться.
 
 #### Scenario: Состав репозитория
 - **WHEN** проверяется состав приложений репозитория
-- **THEN** в нём есть только `apps/api` и `apps/admin`, а приложений `job-hunter` нет
+- **THEN** в нём есть только `apps/api` и `apps/admin`
 
 #### Scenario: Отсутствие префикса `job-hunter`
 - **WHEN** проверяются маршруты, ссылки и статические ресурсы Collector Admin и Collector API
@@ -107,4 +107,4 @@ Vite dev server SHALL обслуживать Collector Admin по `/job-collecto
 
 #### Scenario: Фиксация переименования
 - **WHEN** читатель открывает текущую документацию проекта
-- **THEN** она называет проект Job Collector, сообщает о прежнем названии Job Hunter и отдельном репозитории `job-hunter`, при этом исторические документы, артефакты завершённых change и архив содержат исходные названия
+- **THEN** она называет проект Job Collector и сообщает о прежнем названии Job Hunter, при этом исторические документы, артефакты завершённых change и архив содержат исходные названия
