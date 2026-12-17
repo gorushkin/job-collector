@@ -28,6 +28,7 @@ describe('search list', () => {
     renderApp();
     expect(await screen.findByRole('status')).toHaveTextContent('Загрузка поисков');
     expect(await screen.findByText('Frontend')).toBeInTheDocument();
+    expect(screen.getByText('Job Collector')).toBeInTheDocument();
     expect(screen.getByText('15 мин')).toBeInTheDocument();
     expect(screen.getByText('Выключен')).toBeInTheDocument();
     expect(screen.getByText('Запусков не было')).toBeInTheDocument();

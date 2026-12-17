@@ -1,5 +1,5 @@
 {
-  "name": "job-hunter",
+  "name": "job-collector",
   "private": true,
   "packageManager": "pnpm@10.19.0",
   "engines": {
@@ -7,11 +7,11 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "build:api": "pnpm --filter @job-hunter/collector-api build",
-    "build:admin": "pnpm --filter @job-hunter/collector-admin build",
+    "build:api": "pnpm --filter api build",
+    "build:admin": "pnpm --filter admin build",
     "dev": "pnpm -r --parallel dev",
-    "dev:api": "pnpm --filter @job-hunter/collector-api dev",
-    "dev:admin": "pnpm --filter @job-hunter/collector-admin dev",
-    "test:admin": "pnpm --filter @job-hunter/collector-admin test"
+    "dev:api": "pnpm --filter api dev",
+    "dev:admin": "pnpm --filter admin dev",
+    "test:admin": "pnpm --filter admin test"
   }
 }

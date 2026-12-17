@@ -1,4 +1,4 @@
-name: job-hunter-prod
+name: job-collector-prod
 
 services:
   postgres:
@@ -21,7 +21,7 @@ services:
   job-collector:
     build:
       context: .
-      dockerfile: apps/collector-api/Dockerfile
+      dockerfile: apps/api/Dockerfile
       target: api
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
@@ -45,7 +45,7 @@ services:
       - tools
     build:
       context: .
-      dockerfile: apps/collector-api/Dockerfile
+      dockerfile: apps/api/Dockerfile
       target: migrate
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}

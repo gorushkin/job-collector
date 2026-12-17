@@ -27,7 +27,7 @@ export function App() {
       <header className="border-b bg-background">
         <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-baseline gap-3">
-            <span className="font-heading text-lg font-semibold">Job Hunter</span>
+            <span className="font-heading text-lg font-semibold">Job Collector</span>
             <span className="text-sm text-muted-foreground">Collector Admin</span>
           </div>
           <div className="flex items-center gap-2">

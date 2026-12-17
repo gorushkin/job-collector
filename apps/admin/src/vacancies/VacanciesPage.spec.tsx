@@ -76,7 +76,7 @@ describe('vacancy catalog page', () => {
       'Создано',
       'Изменено',
     ]);
-    expect(screen.queryByRole('columnheader', { name: 'Создана в Job Hunter' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Создана в Job Collector' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Впервые найдена' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Последний раз найдена' })).not.toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('vacancy catalog page', () => {
     expect(screen.getAllByText('—')).toHaveLength(6);
   });
 
-  it('shows absence markers for missing connector dates without falling back to Job Hunter time', async () => {
+  it('shows absence markers for missing connector dates without falling back to Job Collector time', async () => {
     server.use(http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse({
       items: [vacancy({
         publishedAt: null,

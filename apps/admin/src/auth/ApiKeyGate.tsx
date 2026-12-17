@@ -55,7 +55,7 @@ export function ApiKeyGate() {
         onSubmit={handleSubmit}
         className="w-full max-w-sm rounded-lg border bg-background p-6 shadow-sm"
       >
-        <h1 className="font-heading text-lg font-semibold">Job Hunter</h1>
+        <h1 className="font-heading text-lg font-semibold">Job Collector</h1>
         <p className="text-sm text-muted-foreground">Collector Admin</p>
         <p className="mt-4 text-sm text-muted-foreground">
           Введите ключ доступа, чтобы открыть интерфейс.

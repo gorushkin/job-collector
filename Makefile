@@ -19,7 +19,7 @@ dev-db-up: check-dev-env
 	@$(DEV_COMPOSE) up -d --wait postgres
 
 dev-migrate: check-dev-env
-	@set -a; . ./.env.dev; set +a; pnpm --filter @job-hunter/collector-api db:migrate
+	@set -a; . ./.env.dev; set +a; pnpm --filter api db:migrate
 
 dev-api: check-dev-env
 	@set -a; . ./.env.dev; set +a; pnpm dev:api

@@ -39,6 +39,7 @@ describe('Collector Admin API key gate', () => {
     renderApp(['/searches']);
 
     expect(await screen.findByLabelText('Ключ доступа')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Job Collector' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Поиски' })).not.toBeInTheDocument();
     await delay(30);
     expect(searchesCalls).toBe(0);
