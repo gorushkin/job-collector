@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const workspaceRoot = fileURLToPath(new URL('../..', import.meta.url));
-const basePath = '/job-collector/';
+const basePath = '/';
 
 export default defineConfig(() => {
   const env = loadEnv('dev', workspaceRoot, 'API_PROXY_TARGET');
@@ -17,10 +17,9 @@ export default defineConfig(() => {
     },
     server: {
       proxy: {
-        [`${basePath}api`]: {
+        '/api': {
           target: env.API_PROXY_TARGET || 'http://localhost:3000',
           changeOrigin: true,
-          rewrite: (path) => path.replace(basePath, '/'),
         },
       },
     },

@@ -38,22 +38,22 @@ describe('admin navigation', () => {
     expect(screen.getByRole('button', { name: 'Новый поиск' })).toBeInTheDocument();
   });
 
-  it('keeps the /job-collector prefix in links and redirects', async () => {
+  it('keeps root-relative links and redirects', async () => {
     server.use(
       http.get('/api/v1/searches', () => HttpResponse.json([])),
       http.get('/api/v1/vacancies', () => HttpResponse.json(emptyPage)),
     );
 
-    const { router } = renderApp(['/job-collector/'], '/job-collector');
+    const { router } = renderApp(['/'], '/');
 
     expect(await screen.findByText('Поисков пока нет')).toBeInTheDocument();
-    await waitFor(() => expect(router.history.location.pathname).toBe('/job-collector/searches'));
+    await waitFor(() => expect(router.history.location.pathname).toBe('/searches'));
     expect(screen.getByRole('link', { name: 'Вакансии' }))
-      .toHaveAttribute('href', '/job-collector/vacancies?page=1');
+      .toHaveAttribute('href', '/vacancies?page=1');
 
     await userEvent.click(screen.getByRole('link', { name: 'Вакансии' }));
     expect(await screen.findByRole('heading', { name: 'Вакансии' })).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe('/job-collector/vacancies');
+    expect(router.history.location.pathname).toBe('/vacancies');
   });
 
   it('uses the shared 1920px container for the header and both pages', async () => {

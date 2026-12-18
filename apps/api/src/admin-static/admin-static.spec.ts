@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { HealthController } from '../health/health.controller.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import { configureSwagger } from '../swagger.js';
@@ -23,7 +24,7 @@ const ASSET_JS = 'console.log("collector admin");';
 class TestModule {}
 
 Module({
-  controllers: [SearchesController],
+  controllers: [SearchesController, HealthController],
   providers: [
     { provide: SearchesService, useValue: { list: () => [] } },
     CollectorConfigService,
@@ -143,6 +144,15 @@ describe('Collector Admin static hosting', () => {
       .get('/api/v1/searches')
       .set('Authorization', `Bearer ${process.env.ADMIN_API_KEY}`)
       .expect(200, []);
+  });
+
+  it('serves /health without a key instead of the Admin index', async () => {
+    const app = await createApp({ ADMIN_DIST_PATH: distDir });
+    const response = await request(app.getHttpServer()).get('/health').expect(200);
+
+    expect(response.headers['content-type']).toContain('application/json');
+    expect(response.body).toEqual({ status: 'ok' });
+    expect(response.text).not.toBe(INDEX_HTML);
   });
 });
 

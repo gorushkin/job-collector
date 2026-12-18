@@ -1,0 +1,205 @@
+name: Build and deploy
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: job-collector-production
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  check-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: job_collector_ci
+          POSTGRES_PASSWORD: job_collector_ci_password
+          POSTGRES_DB: job_collector_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U job_collector_ci -d job_collector_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://job_collector_ci:job_collector_ci_password@127.0.0.1:5432/job_collector_ci
+      HH_CONNECTOR_BASE_URL: http://127.0.0.1:9
+      HH_CONNECTOR_API_KEY: ci-connector-key
+      ADMIN_API_KEY: ci-admin-key
+      COLLECTOR_MAX_PAGES_PER_RUN: '50'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm -r build
+      - name: Apply migrations for tests
+        run: pnpm --filter api db:migrate
+      - name: API unit tests
+        run: pnpm --filter api test
+      - name: API database tests
+        run: pnpm --filter api test:db
+      - name: Admin tests
+        run: pnpm --filter admin test
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: api
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+      - name: Build and publish migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: migrate
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-migrate
+
+  deploy:
+    needs: check-and-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      API_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+      MIGRATE_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-migrate
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_USER: ${{ vars.SSH_USER }}
+      SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+      WORK_DIR: ${{ vars.WORK_DIR }}
+      APP_NAME: ${{ vars.APP_NAME }}
+      APP_PORT: ${{ vars.APP_PORT }}
+      APP_NETWORK: ${{ vars.APP_NETWORK }}
+      POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+      POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+      HH_CONNECTOR_BASE_URL: ${{ vars.HH_CONNECTOR_BASE_URL }}
+      COLLECTOR_MAX_PAGES_PER_RUN: ${{ vars.COLLECTOR_MAX_PAGES_PER_RUN }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+      HH_CONNECTOR_API_KEY: ${{ secrets.HH_CONNECTOR_API_KEY }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+      - name: Check deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for name in SSH_HOST SSH_USER SSH_KNOWN_HOSTS WORK_DIR APP_NAME APP_PORT APP_NETWORK POSTGRES_USER POSTGRES_DB HH_CONNECTOR_BASE_URL SSH_PRIVATE_KEY POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY GHCR_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing deployment setting: $name" >&2
+              exit 1
+            fi
+          done
+
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$SSH_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          [[ "$WORK_DIR" =~ ^/[A-Za-z0-9/_-]+$ ]]
+          [[ "$APP_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
+          [[ "$APP_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
+          [[ "$APP_PORT" =~ ^[0-9]+$ ]]
+          (( APP_PORT >= 1 && APP_PORT <= 65535 ))
+          [[ "$HH_CONNECTOR_BASE_URL" =~ ^https?:// ]]
+
+          if [[ -n "$COLLECTOR_MAX_PAGES_PER_RUN" ]]; then
+            [[ "$COLLECTOR_MAX_PAGES_PER_RUN" =~ ^[1-9][0-9]*$ ]]
+          fi
+
+          for name in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY HH_CONNECTOR_BASE_URL; do
+            value=${!name}
+            if [[ "$value" == *$'\n'* || "$value" == *"'"* ]]; then
+              echo "Deployment setting contains an unsupported character: $name" >&2
+              exit 1
+            fi
+          done
+      - name: Deploy exact images to VPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          key_file="$RUNNER_TEMP/job-collector-ssh-key"
+          hosts_file="$RUNNER_TEMP/job-collector-known-hosts"
+          env_file="$RUNNER_TEMP/job-collector.env"
+          cleanup_files() {
+            rm -f "$key_file" "$hosts_file" "$env_file"
+          }
+          trap cleanup_files EXIT
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts_file"
+          chmod 600 "$hosts_file"
+
+          COLLECTOR_MAX_PAGES_PER_RUN="${COLLECTOR_MAX_PAGES_PER_RUN:-50}"
+
+          encode() {
+            node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$1"
+          }
+          database_url="postgresql://$(encode "$POSTGRES_USER"):$(encode "$POSTGRES_PASSWORD")@postgres:5432/$(encode "$POSTGRES_DB")"
+
+          {
+            printf "POSTGRES_USER='%s'\n" "$POSTGRES_USER"
+            printf "POSTGRES_PASSWORD='%s'\n" "$POSTGRES_PASSWORD"
+            printf "POSTGRES_DB='%s'\n" "$POSTGRES_DB"
+            printf "DATABASE_URL='%s'\n" "$database_url"
+            printf "APP_PORT='%s'\n" "$APP_PORT"
+            printf "APP_NETWORK='%s'\n" "$APP_NETWORK"
+            printf "HH_CONNECTOR_BASE_URL='%s'\n" "$HH_CONNECTOR_BASE_URL"
+            printf "HH_CONNECTOR_API_KEY='%s'\n" "$HH_CONNECTOR_API_KEY"
+            printf "ADMIN_API_KEY='%s'\n" "$ADMIN_API_KEY"
+            printf "COLLECTOR_MAX_PAGES_PER_RUN='%s'\n" "$COLLECTOR_MAX_PAGES_PER_RUN"
+          } > "$env_file"
+          chmod 600 "$env_file"
+
+          ssh_options=(-i "$key_file" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts_file" -o IdentitiesOnly=yes)
+          target="$SSH_USER@$SSH_HOST"
+          remote_dir="$WORK_DIR/$APP_NAME"
+
+          ssh "${ssh_options[@]}" "$target" "docker network inspect '$APP_NETWORK' >/dev/null 2>&1" \
+            || { echo "Docker network not found on VPS: $APP_NETWORK" >&2; exit 1; }
+
+          ssh "${ssh_options[@]}" "$target" "mkdir -p '$remote_dir' && chmod 700 '$remote_dir' && (umask 077; : > '$remote_dir/.env.next') && chmod 600 '$remote_dir/.env.next' && (umask 077; : > '$remote_dir/compose.prod.yaml.next') && chmod 600 '$remote_dir/compose.prod.yaml.next'"
+          scp "${ssh_options[@]}" "$env_file" "$target:$remote_dir/.env.next"
+          scp "${ssh_options[@]}" compose.prod.yaml "$target:$remote_dir/compose.prod.yaml.next"
+          ssh "${ssh_options[@]}" "$target" "chmod 600 '$remote_dir/.env.next' '$remote_dir/compose.prod.yaml.next' && mv '$remote_dir/compose.prod.yaml.next' '$remote_dir/compose.prod.yaml'"
+
+          printf '%s' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" "$target" \
+            "docker login ghcr.io --username '${{ github.actor }}' --password-stdin >/dev/null"
+
+          ssh "${ssh_options[@]}" "$target" \
+            "cd '$remote_dir' && bash -s -- '$API_IMAGE' '$MIGRATE_IMAGE'" < scripts/deploy.sh

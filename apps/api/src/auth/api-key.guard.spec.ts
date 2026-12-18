@@ -1,12 +1,17 @@
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
 import type { CollectorConfigService } from '../config/collector-config.service.js';
 import { ApiKeyGuard } from './api-key.guard.js';
+import { IS_PUBLIC_KEY } from './public.decorator.js';
 
 const ADMIN_API_KEY = 'guard-test-admin-key';
 const guard = new ApiKeyGuard({
   config: { adminApiKey: ADMIN_API_KEY },
-} as CollectorConfigService);
+} as CollectorConfigService, new Reflector());
+
+const defaultHandler = () => undefined;
+const defaultController = class {};
 
 function contextWith(authorization?: string): ExecutionContext {
   const request = Object.freeze({
@@ -14,6 +19,8 @@ function contextWith(authorization?: string): ExecutionContext {
   });
   return {
     switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => defaultHandler,
+    getClass: () => defaultController,
   } as ExecutionContext;
 }
 
@@ -38,6 +45,18 @@ describe('ApiKeyGuard', () => {
     expect(guard.canActivate(contextWith(`bearer ${ADMIN_API_KEY}`))).toBe(true);
   });
 
+  it('allows a route marked with the public decorator without a key', () => {
+    const publicHandler = () => undefined;
+    Reflect.defineMetadata(IS_PUBLIC_KEY, true, publicHandler);
+    const context = {
+      switchToHttp: () => ({ getRequest: () => ({ headers: {} }) }),
+      getHandler: () => publicHandler,
+      getClass: () => defaultController,
+    } as ExecutionContext;
+
+    expect(guard.canActivate(context)).toBe(true);
+  });
+
   it.each([
     undefined,
     '',
@@ -60,6 +79,8 @@ describe('ApiKeyGuard', () => {
     });
     const context = {
       switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => defaultHandler,
+      getClass: () => defaultController,
     } as ExecutionContext;
 
     expectUnauthorized(context);

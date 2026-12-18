@@ -72,16 +72,16 @@ describe('API request client', () => {
     expect(getStoredApiKey()).toBe(TEST_API_KEY);
   });
 
-  it('prepends the configured base path to the request URL', async () => {
-    vi.stubEnv('BASE_URL', '/job-collector/');
+  it('keeps API paths root-relative when the configured base path is root', async () => {
+    vi.stubEnv('BASE_URL', '/');
     let pathname: string | null = null;
-    server.use(http.get('/job-collector/api/v1/searches', ({ request: apiRequest }) => {
+    server.use(http.get('/api/v1/searches', ({ request: apiRequest }) => {
       pathname = new URL(apiRequest.url).pathname;
       return HttpResponse.json([]);
     }));
 
     await request('/api/v1/searches');
 
-    expect(pathname).toBe('/job-collector/api/v1/searches');
+    expect(pathname).toBe('/api/v1/searches');
   });
 });

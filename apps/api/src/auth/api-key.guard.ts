@@ -4,8 +4,10 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { IS_PUBLIC_KEY } from './public.decorator.js';
 
 export const UNAUTHORIZED_ERROR_CODE = 'UNAUTHORIZED';
 
@@ -38,11 +40,22 @@ function unauthorized(): UnauthorizedException {
 export class ApiKeyGuard implements CanActivate {
   private readonly expectedKeyDigest: Buffer;
 
-  constructor(config: CollectorConfigService) {
+  constructor(
+    config: CollectorConfigService,
+    private readonly reflector: Reflector,
+  ) {
     this.expectedKeyDigest = digest(config.config.adminApiKey);
   }
 
   canActivate(context: ExecutionContext): boolean {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) {
+      return true;
+    }
+
     const request = context.switchToHttp().getRequest<RequestWithAuthorization>();
     const token = readBearerToken(request.headers.authorization);
     if (token === undefined) {
