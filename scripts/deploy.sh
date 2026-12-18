@@ -138,7 +138,7 @@ echo "Ensuring PostgreSQL is running"
 run_compose "$env_next" "$new_api_image" up -d --wait postgres
 
 echo "Applying database migrations"
-run_compose "$env_next" "$new_api_image" --profile tools run --rm migrate
+run_compose "$env_next" "$new_api_image" --profile tools run --rm -T migrate < /dev/null
 
 rollback_needed=true
 

@@ -193,13 +193,14 @@ jobs:
           ssh "${ssh_options[@]}" "$target" "docker network inspect '$APP_NETWORK' >/dev/null 2>&1" \
             || { echo "Docker network not found on VPS: $APP_NETWORK" >&2; exit 1; }
 
-          ssh "${ssh_options[@]}" "$target" "mkdir -p '$remote_dir' && chmod 700 '$remote_dir' && (umask 077; : > '$remote_dir/.env.next') && chmod 600 '$remote_dir/.env.next' && (umask 077; : > '$remote_dir/compose.prod.yaml.next') && chmod 600 '$remote_dir/compose.prod.yaml.next'"
+          ssh "${ssh_options[@]}" "$target" "mkdir -p '$remote_dir' && chmod 700 '$remote_dir' && (umask 077; : > '$remote_dir/.env.next') && chmod 600 '$remote_dir/.env.next' && (umask 077; : > '$remote_dir/compose.prod.yaml.next') && chmod 600 '$remote_dir/compose.prod.yaml.next' && (umask 077; : > '$remote_dir/deploy.sh.next') && chmod 700 '$remote_dir/deploy.sh.next'"
           scp "${ssh_options[@]}" "$env_file" "$target:$remote_dir/.env.next"
           scp "${ssh_options[@]}" compose.prod.yaml "$target:$remote_dir/compose.prod.yaml.next"
-          ssh "${ssh_options[@]}" "$target" "chmod 600 '$remote_dir/.env.next' '$remote_dir/compose.prod.yaml.next' && mv '$remote_dir/compose.prod.yaml.next' '$remote_dir/compose.prod.yaml'"
+          scp "${ssh_options[@]}" scripts/deploy.sh "$target:$remote_dir/deploy.sh.next"
+          ssh "${ssh_options[@]}" "$target" "chmod 600 '$remote_dir/.env.next' '$remote_dir/compose.prod.yaml.next' && chmod 700 '$remote_dir/deploy.sh.next' && mv '$remote_dir/compose.prod.yaml.next' '$remote_dir/compose.prod.yaml' && mv '$remote_dir/deploy.sh.next' '$remote_dir/deploy.sh'"
 
           printf '%s' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" "$target" \
             "docker login ghcr.io --username '${{ github.actor }}' --password-stdin >/dev/null"
 
           ssh "${ssh_options[@]}" "$target" \
-            "cd '$remote_dir' && bash -s -- '$API_IMAGE' '$MIGRATE_IMAGE'" < scripts/deploy.sh
+            "cd '$remote_dir' && bash deploy.sh '$API_IMAGE' '$MIGRATE_IMAGE'"
