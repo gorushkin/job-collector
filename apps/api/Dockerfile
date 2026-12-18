@@ -1,4 +1,4 @@
-FROM node:22.12.0-alpine AS base
+FROM node:24-alpine AS base
 
 WORKDIR /workspace
 RUN npm install -g pnpm@10.19.0
@@ -17,7 +17,7 @@ RUN pnpm --filter api build \
 FROM base AS production-deps
 RUN pnpm install --prod --frozen-lockfile --filter api...
 
-FROM node:22.12.0-alpine AS api
+FROM node:24-alpine AS api
 ENV NODE_ENV=production
 ENV ADMIN_DIST_PATH=/workspace/apps/admin/dist
 WORKDIR /workspace
