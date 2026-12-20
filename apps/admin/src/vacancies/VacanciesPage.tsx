@@ -13,6 +13,7 @@ import {
 import { ApiError } from '../api/http';
 import { formatDateTime } from '@/lib/date';
 import { listVacancies, VACANCIES_PAGE_SIZE } from './api';
+import { formatVacancyStatus } from './status';
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -118,6 +119,7 @@ export function VacanciesPage() {
                   <TableHead>Опубликовано</TableHead>
                   <TableHead>Создано</TableHead>
                   <TableHead>Изменено</TableHead>
+                  <TableHead>Статус</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -141,6 +143,7 @@ export function VacanciesPage() {
                     <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
                     <TableCell>{formatDateTime(vacancy.sourceCreatedAt) ?? '—'}</TableCell>
                     <TableCell>{formatDateTime(vacancy.lastChangedAt) ?? '—'}</TableCell>
+                    <TableCell>{formatVacancyStatus(vacancy.status)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

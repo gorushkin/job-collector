@@ -128,6 +128,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     expect(newest).toHaveProperty('lastSeenAt');
     expect(newest).toHaveProperty('createdAt');
     expect(newest).toHaveProperty('updatedAt');
+    expect(first.body.items.every((item: { status: string }) => item.status === 'unknown')).toBe(true);
     expect(first.body.items[2]).toMatchObject({
       employerName: null,
       salaryText: '100 000',
@@ -213,7 +214,66 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       responsesCount: 14,
       totalResponsesCount: 302,
     });
+    expect(item.status).toBe('old');
     expect(item).not.toHaveProperty('sourceData');
+  });
+
+  it('computes status from created and changed dates relative to the request', async () => {
+    const now = Date.now();
+    const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000);
+    const threeDaysAgo = minutesAgo(3 * 24 * 60);
+
+    await db.insert(vacancies).values([
+      values({ title: 'Created 1 min', sourceCreatedAt: minutesAgo(1) }),
+      values({ title: 'Created 30 min', sourceCreatedAt: minutesAgo(30) }),
+      values({ title: 'Created 2 hours', sourceCreatedAt: minutesAgo(120) }),
+      values({
+        title: 'Changed 1 min',
+        sourceCreatedAt: threeDaysAgo,
+        lastChangedAt: minutesAgo(1),
+      }),
+      values({
+        title: 'Changed 30 min',
+        sourceCreatedAt: threeDaysAgo,
+        lastChangedAt: minutesAgo(30),
+      }),
+      values({
+        title: 'Changed 2 hours',
+        sourceCreatedAt: threeDaysAgo,
+        lastChangedAt: minutesAgo(120),
+      }),
+      values({
+        title: 'Created priority',
+        sourceCreatedAt: minutesAgo(20 * 60),
+        lastChangedAt: minutesAgo(1),
+      }),
+      values({
+        title: 'Published only',
+        publishedAt: minutesAgo(1),
+        sourceCreatedAt: threeDaysAgo,
+        lastChangedAt: threeDaysAgo,
+      }),
+      values({ title: 'No dates' }),
+    ]);
+
+    const response = await api().get('/api/v1/vacancies?limit=100').expect(200);
+
+    expect(vacancyPageResponseSchema.safeParse(response.body).success).toBe(true);
+    const statuses = Object.fromEntries(
+      (response.body.items as Array<{ title: string; status: string }>)
+        .map((item) => [item.title, item.status]),
+    );
+    expect(statuses).toEqual({
+      'Created 1 min': 'c5min',
+      'Created 30 min': 'c1h',
+      'Created 2 hours': 'c24h',
+      'Changed 1 min': 'u5min',
+      'Changed 30 min': 'u1h',
+      'Changed 2 hours': 'u24h',
+      'Created priority': 'c24h',
+      'Published only': 'old',
+      'No dates': 'unknown',
+    });
   });
 
   it('returns an empty catalog and an empty page beyond the last vacancy', async () => {

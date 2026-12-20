@@ -3,8 +3,9 @@ import { count, desc, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
 import type { CatalogQuery } from './vacancy.validation.js';
+import { getVacancyStatus, type VacancyStatus } from './vacancy-status.js';
 
-export type CatalogVacancy = Omit<Vacancy, 'sourceData'>;
+export type CatalogVacancy = Omit<Vacancy, 'sourceData'> & { status: VacancyStatus };
 
 export interface VacancyPage {
   items: CatalogVacancy[];
@@ -46,8 +47,12 @@ export class VacanciesService {
       this.database.db.select({ total: count() }).from(vacancies),
     ]);
 
+    const now = new Date();
     return {
-      items,
+      items: items.map((item) => ({
+        ...item,
+        status: getVacancyStatus(item, now),
+      })),
       total: totalRows[0]?.total ?? 0,
       page,
       limit,

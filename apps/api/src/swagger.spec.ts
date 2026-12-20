@@ -25,6 +25,16 @@ process.env.HH_CONNECTOR_API_KEY = 'swagger-test-connector-key';
 process.env.ADMIN_API_KEY = 'swagger-test-admin-key';
 
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
+const vacancyStatuses = [
+  'c5min',
+  'c1h',
+  'c24h',
+  'u5min',
+  'u1h',
+  'u24h',
+  'old',
+  'unknown',
+];
 
 class TestModule {}
 
@@ -215,7 +225,7 @@ describe('OpenAPI operations', () => {
         'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
         'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
         'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
-        'createdAt', 'updatedAt',
+        'createdAt', 'updatedAt', 'status',
       ]),
     );
     expect(catalogPage.properties.items.items.properties.title.nullable).toBe(true);
@@ -225,6 +235,8 @@ describe('OpenAPI operations', () => {
     expect(catalogPage.properties.items.items.properties.responsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.totalResponsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(catalogPage.properties.items.items.properties.status.enum).toEqual(vacancyStatuses);
+    expect(catalogPage.properties.items.items.properties.status.nullable).toBeUndefined();
     expect(catalogPage.properties.items.items.properties.employerName.type).toBe('string');
     expect(catalogPage.properties.items.items.properties.employerName.nullable).toBe(true);
     expect(catalog.get.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
@@ -256,9 +268,11 @@ describe('OpenAPI operations', () => {
       'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
       'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
       'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
-      'createdAt', 'updatedAt',
+      'createdAt', 'updatedAt', 'status',
     ]));
     expect(interactivePage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(interactivePage.properties.items.items.properties.status.enum).toEqual(vacancyStatuses);
+    expect(interactivePage.properties.items.items.properties.status.nullable).toBeUndefined();
     expect(interactivePage.properties.items.items.properties.title.nullable).toBe(true);
     expect(interactiveSearch.post.responses['400'].content['application/json']
       .schema.properties.errorCode.enum).toEqual(['INVALID_SEARCH_QUERY']);

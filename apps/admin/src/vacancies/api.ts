@@ -2,6 +2,19 @@ import { request } from '../api/http';
 
 export const VACANCIES_PAGE_SIZE = 20;
 
+export const VACANCY_STATUSES = [
+  'c5min',
+  'c1h',
+  'c24h',
+  'u5min',
+  'u1h',
+  'u24h',
+  'old',
+  'unknown',
+] as const;
+
+export type VacancyStatus = (typeof VACANCY_STATUSES)[number];
+
 export interface Vacancy {
   id: string;
   source: string;
@@ -20,6 +33,7 @@ export interface Vacancy {
   lastSeenAt: string;
   createdAt: string;
   updatedAt: string;
+  status: VacancyStatus;
 }
 
 export interface VacancyPage {

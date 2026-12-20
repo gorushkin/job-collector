@@ -7,10 +7,11 @@ import {
 } from '../collection/hh-connector.client.js';
 import { DatabaseService } from '../db/database.service.js';
 import type { Vacancy } from '../db/schema.js';
+import { getVacancyStatus, type VacancyStatus } from '../vacancies/vacancy-status.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import type { InteractiveSearchRequest } from './interactive-search.validation.js';
 
-export type InteractiveSearchVacancy = Omit<Vacancy, 'sourceData'>;
+export type InteractiveSearchVacancy = Omit<Vacancy, 'sourceData'> & { status: VacancyStatus };
 
 export interface InteractiveSearchPage {
   items: InteractiveSearchVacancy[];
@@ -31,9 +32,9 @@ function uniqueCards(cards: VacancyCard[]): VacancyCard[] {
   return unique;
 }
 
-function toSearchVacancy(vacancy: Vacancy): InteractiveSearchVacancy {
+function toSearchVacancy(vacancy: Vacancy, now: Date): InteractiveSearchVacancy {
   const { sourceData: _sourceData, ...rest } = vacancy;
-  return rest;
+  return { ...rest, status: getVacancyStatus(rest, now) };
 }
 
 @Injectable()
@@ -60,9 +61,10 @@ export class InteractiveSearchService {
     }
 
     const cards = uniqueCards(connectorPage.items);
+    const now = new Date();
     const items = await this.database.db.transaction(async (tx) => {
-      const saved = await upsertVacancyCards(tx, cards, new Date());
-      return saved.items.map(toSearchVacancy);
+      const saved = await upsertVacancyCards(tx, cards, now);
+      return saved.items.map((vacancy) => toSearchVacancy(vacancy, now));
     });
 
     return {

@@ -20,6 +20,7 @@ import { SearchesService } from '../searches/searches.service.js';
 import { VacanciesController } from '../vacancies/vacancies.controller.js';
 import { VacanciesService } from '../vacancies/vacancies.service.js';
 import { InteractiveSearchController } from './interactive-search.controller.js';
+import { interactiveSearchResponseSchema } from './interactive-search.openapi.js';
 import { InteractiveSearchService } from './interactive-search.service.js';
 
 if (!process.env.DATABASE_URL) {
@@ -198,10 +199,12 @@ describe('interactive search with PostgreSQL', () => {
       publishedAt: null,
       sourceCreatedAt: null,
       lastChangedAt: null,
+      status: 'unknown',
       responsesCount: null,
       totalResponsesCount: null,
     });
     expect(response.body.items[0]).not.toHaveProperty('sourceData');
+    expect(interactiveSearchResponseSchema.safeParse(response.body).success).toBe(true);
 
     expect(await catalogContains([idA, idB])).toEqual(new Set([idA, idB]));
 
@@ -217,6 +220,62 @@ describe('interactive search with PostgreSQL', () => {
     expect(links.rows[0].count).toBe(0);
     const read = await api().get(`/api/v1/searches/${search.id}`).expect(200);
     expect(read.body).toMatchObject({ enabled: false, lastRun: null });
+  });
+
+  it('computes status for returned vacancies relative to the request time', async () => {
+    const now = Date.now();
+    const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const threeDaysAgo = minutesAgo(3 * 24 * 60);
+    const scenarios: Array<{ overrides: Partial<VacancyCard>; expected: string }> = [
+      { overrides: { createdAt: minutesAgo(1) }, expected: 'c5min' },
+      { overrides: { createdAt: minutesAgo(30) }, expected: 'c1h' },
+      { overrides: { createdAt: minutesAgo(120) }, expected: 'c24h' },
+      {
+        overrides: { createdAt: threeDaysAgo, lastChangedAt: minutesAgo(1) },
+        expected: 'u5min',
+      },
+      {
+        overrides: { createdAt: threeDaysAgo, lastChangedAt: minutesAgo(30) },
+        expected: 'u1h',
+      },
+      {
+        overrides: { createdAt: threeDaysAgo, lastChangedAt: minutesAgo(120) },
+        expected: 'u24h',
+      },
+      {
+        overrides: { createdAt: minutesAgo(20 * 60), lastChangedAt: minutesAgo(1) },
+        expected: 'c24h',
+      },
+      {
+        overrides: {
+          publishedAt: minutesAgo(1),
+          createdAt: threeDaysAgo,
+          lastChangedAt: threeDaysAgo,
+        },
+        expected: 'old',
+      },
+      { overrides: {}, expected: 'unknown' },
+    ];
+    const prepared = scenarios.map((scenario) => ({
+      ...scenario,
+      id: newExternalId(),
+    }));
+    fetchPage.mockResolvedValueOnce(connectorPage(
+      prepared.map((scenario) => card(scenario.id, scenario.overrides)),
+      false,
+    ));
+
+    const response = await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    expect(interactiveSearchResponseSchema.safeParse(response.body).success).toBe(true);
+    const statuses = Object.fromEntries(
+      (response.body.items as Array<{ externalId: string; status: string }>)
+        .map((item) => [item.externalId, item.status]),
+    );
+    expect(statuses).toEqual(
+      Object.fromEntries(prepared.map((scenario) => [scenario.id, scenario.expected])),
+    );
   });
 
   it('stores null optional values, accepts connector issues and unknown pagination', async () => {

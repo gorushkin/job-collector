@@ -5,7 +5,12 @@ import { delay, http, HttpResponse } from 'msw';
 import { formatDateTime } from '@/lib/date';
 import { server } from '../test/setup';
 import { renderApp } from '../test/renderApp';
-import { VACANCIES_PAGE_SIZE, type Vacancy, type VacancyPage } from './api';
+import {
+  VACANCIES_PAGE_SIZE,
+  type Vacancy,
+  type VacancyPage,
+  type VacancyStatus,
+} from './api';
 
 const exampleTitle = 'Frontend developer';
 
@@ -27,6 +32,7 @@ const exampleVacancy: Vacancy = {
   lastSeenAt: '2026-12-15T11:00:00.000Z',
   createdAt: '2026-12-15T10:30:00.000Z',
   updatedAt: '2026-12-15T10:00:00.000Z',
+  status: 'old',
 };
 
 function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
@@ -42,6 +48,17 @@ function pageResponse(overrides: Partial<VacancyPage> = {}): VacancyPage {
     ...overrides,
   };
 }
+
+const statusCases: Array<{ status: VacancyStatus; label: string }> = [
+  { status: 'c5min', label: 'Создана < 5 мин' },
+  { status: 'c1h', label: 'Создана < 1 ч' },
+  { status: 'c24h', label: 'Создана < 24 ч' },
+  { status: 'u5min', label: 'Изменена < 5 мин' },
+  { status: 'u1h', label: 'Изменена < 1 ч' },
+  { status: 'u24h', label: 'Изменена < 24 ч' },
+  { status: 'old', label: '—' },
+  { status: 'unknown', label: '—' },
+];
 
 describe('vacancy catalog page', () => {
   it('shows loading and then the vacancy table with links and columns', async () => {
@@ -65,6 +82,7 @@ describe('vacancy catalog page', () => {
     expect(screen.getByRole('columnheader', { name: 'Опубликовано' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Создано' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Изменено' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Статус' })).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'Название',
       'Работодатель',
@@ -75,6 +93,7 @@ describe('vacancy catalog page', () => {
       'Опубликовано',
       'Создано',
       'Изменено',
+      'Статус',
     ]);
     expect(screen.queryByRole('columnheader', { name: 'Создана в Job Collector' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Впервые найдена' })).not.toBeInTheDocument();
@@ -101,7 +120,7 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.getAllByText('—')).toHaveLength(4);
   });
 
   it('shows absence markers for new nullable fields and a fallback for an empty title', async () => {
@@ -121,7 +140,7 @@ describe('vacancy catalog page', () => {
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
-    expect(screen.getAllByText('—')).toHaveLength(6);
+    expect(screen.getAllByText('—')).toHaveLength(7);
   });
 
   it('shows absence markers for missing connector dates without falling back to Job Collector time', async () => {
@@ -130,14 +149,38 @@ describe('vacancy catalog page', () => {
         publishedAt: null,
         sourceCreatedAt: null,
         lastChangedAt: null,
+        status: 'unknown',
       })],
     }))));
 
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
+  });
+
+  it('shows status labels from the API and does not recalculate them from dates', async () => {
+    const items = statusCases.map(({ status }, index) => vacancy({
+      id: `00000000-0000-4000-8000-00000000000${index}`,
+      externalId: `external-${index}`,
+      title: `Vacancy ${index}`,
+      status,
+    }));
+    server.use(http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse({
+      items,
+      total: items.length,
+    }))));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Vacancy 0' })).toBeInTheDocument();
+
+    for (const { label } of statusCases) {
+      if (label !== '—') {
+        expect(screen.getByText(label)).toBeInTheDocument();
+      }
+    }
+    expect(screen.getAllByText('—')).toHaveLength(2);
   });
 
   it('shows an empty catalog without pagination', async () => {

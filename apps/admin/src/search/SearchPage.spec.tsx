@@ -29,6 +29,7 @@ const exampleVacancy: Vacancy = {
   lastSeenAt: '2026-12-15T11:00:00.000Z',
   createdAt: '2026-12-15T10:30:00.000Z',
   updatedAt: '2026-12-15T10:00:00.000Z',
+  status: 'old',
 };
 
 function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
@@ -102,6 +103,18 @@ describe('interactive search page', () => {
     expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
     expect(screen.getByText('Страница 2')).toBeInTheDocument();
     expect(screen.queryByText(/Всего вакансий/)).not.toBeInTheDocument();
+  });
+
+  it('does not show the vacancy status returned by the API', async () => {
+    server.use(http.post('/api/v1/search', () => HttpResponse.json(searchResult({
+      items: [vacancy({ status: 'c5min' })],
+    }))));
+
+    renderApp(['/search?text=React']);
+    expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
+
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Создана < 5 мин')).not.toBeInTheDocument();
   });
 
   it('shows a hint and skips the request when text is missing', async () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
+import { VACANCY_STATUSES } from './vacancy-status.js';
 
 export const vacancyResponseSchema = z.strictObject({
   id: z.uuid(),
@@ -19,6 +20,7 @@ export const vacancyResponseSchema = z.strictObject({
   lastSeenAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  status: z.enum(VACANCY_STATUSES),
 });
 
 export const vacancyResponseOpenApiSchema = z.toJSONSchema(vacancyResponseSchema, {

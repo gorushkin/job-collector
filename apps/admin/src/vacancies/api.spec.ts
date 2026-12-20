@@ -23,6 +23,7 @@ const page: VacancyPage = {
       lastSeenAt: '2026-12-15T11:00:00.000Z',
       createdAt: '2026-12-15T10:00:00.000Z',
       updatedAt: '2026-12-15T10:00:00.000Z',
+      status: 'old',
     },
   ],
   total: 21,
