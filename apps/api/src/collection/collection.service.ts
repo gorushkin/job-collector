@@ -11,9 +11,10 @@ import { DatabaseService } from '../db/database.service.js';
 import {
   collectionRuns,
   searchVacancies,
+  searches,
   type CollectionRun,
+  type CollectionRunTrigger,
 } from '../db/schema.js';
-import { SearchesService } from '../searches/searches.service.js';
 import type { SearchFilters } from '../searches/search.validation.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import {
@@ -33,7 +34,6 @@ export class CollectionService implements OnModuleInit {
 
   constructor(
     private readonly database: DatabaseService,
-    private readonly searchesService: SearchesService,
     private readonly connector: HhConnectorClient,
     private readonly configService: CollectorConfigService,
   ) {}
@@ -47,28 +47,66 @@ export class CollectionService implements OnModuleInit {
   }
 
   async startManualRun(searchId: string): Promise<CollectionRun> {
+    const run = await this.startRun(searchId, 'manual');
+    if (!run) {
+      throw new NotFoundException('Search not found');
+    }
+    return run;
+  }
+
+  async startScheduledRun(searchId: string): Promise<CollectionRun | null> {
+    return this.startRun(searchId, 'scheduled');
+  }
+
+  private async startRun(
+    searchId: string,
+    trigger: CollectionRunTrigger,
+  ): Promise<CollectionRun | null> {
     if (this.activeSearches.has(searchId)) {
-      throw new ConflictException({
-        errorCode: 'SEARCH_RUN_IN_PROGRESS',
-        message: 'Search run already in progress',
-        statusCode: 409,
-        error: 'Conflict',
-      });
+      if (trigger === 'manual') {
+        throw new ConflictException({
+          errorCode: 'SEARCH_RUN_IN_PROGRESS',
+          message: 'Search run already in progress',
+          statusCode: 409,
+          error: 'Conflict',
+        });
+      }
+      return null;
     }
 
     this.activeSearches.add(searchId);
+    let started = false;
     try {
-      const search = await this.searchesService.get(searchId);
-      const [run] = await this.database.db.insert(collectionRuns).values({
-        searchId,
-        trigger: 'manual',
-        status: 'running',
-      }).returning();
+      const start = await this.database.db.transaction(async (tx) => {
+        const [search] = await tx.select().from(searches)
+          .where(eq(searches.id, searchId))
+          .for('update');
+        if (!search) {
+          if (trigger === 'manual') {
+            throw new NotFoundException('Search not found');
+          }
+          return null;
+        }
+        if (trigger === 'scheduled' && !search.enabled) {
+          return null;
+        }
 
-      void this.executeRun(run.id, searchId, search.filters)
+        const [run] = await tx.insert(collectionRuns).values({
+          searchId,
+          trigger,
+          status: 'running',
+        }).returning();
+        return { run, filters: search.filters };
+      });
+      if (!start) {
+        return null;
+      }
+
+      started = true;
+      void this.executeRun(start.run.id, searchId, start.filters)
         .catch((error: unknown) => {
           this.logger.error(
-            `Collection run ${run.id} failed unexpectedly`,
+            `Collection run ${start.run.id} failed unexpectedly`,
             error instanceof Error ? error.stack : String(error),
           );
         })
@@ -76,10 +114,11 @@ export class CollectionService implements OnModuleInit {
           this.activeSearches.delete(searchId);
         });
 
-      return run;
-    } catch (error) {
-      this.activeSearches.delete(searchId);
-      throw error;
+      return start.run;
+    } finally {
+      if (!started) {
+        this.activeSearches.delete(searchId);
+      }
     }
   }
 

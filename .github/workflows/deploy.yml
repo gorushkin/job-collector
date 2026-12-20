@@ -104,6 +104,7 @@ jobs:
       POSTGRES_DB: ${{ vars.POSTGRES_DB }}
       HH_CONNECTOR_BASE_URL: ${{ vars.HH_CONNECTOR_BASE_URL }}
       COLLECTOR_MAX_PAGES_PER_RUN: ${{ vars.COLLECTOR_MAX_PAGES_PER_RUN }}
+      COLLECTOR_SCHEDULER_TICK_SECONDS: ${{ vars.COLLECTOR_SCHEDULER_TICK_SECONDS }}
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
       ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
@@ -139,6 +140,10 @@ jobs:
             [[ "$COLLECTOR_MAX_PAGES_PER_RUN" =~ ^[1-9][0-9]*$ ]]
           fi
 
+          if [[ -n "$COLLECTOR_SCHEDULER_TICK_SECONDS" ]]; then
+            [[ "$COLLECTOR_SCHEDULER_TICK_SECONDS" =~ ^[1-9][0-9]*$ ]]
+          fi
+
           for name in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY HH_CONNECTOR_BASE_URL; do
             value=${!name}
             if [[ "$value" == *$'\n'* || "$value" == *"'"* ]]; then
@@ -166,6 +171,7 @@ jobs:
           chmod 600 "$hosts_file"
 
           COLLECTOR_MAX_PAGES_PER_RUN="${COLLECTOR_MAX_PAGES_PER_RUN:-50}"
+          COLLECTOR_SCHEDULER_TICK_SECONDS="${COLLECTOR_SCHEDULER_TICK_SECONDS:-60}"
 
           encode() {
             node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$1"
@@ -183,6 +189,7 @@ jobs:
             printf "HH_CONNECTOR_API_KEY='%s'\n" "$HH_CONNECTOR_API_KEY"
             printf "ADMIN_API_KEY='%s'\n" "$ADMIN_API_KEY"
             printf "COLLECTOR_MAX_PAGES_PER_RUN='%s'\n" "$COLLECTOR_MAX_PAGES_PER_RUN"
+            printf "COLLECTOR_SCHEDULER_TICK_SECONDS='%s'\n" "$COLLECTOR_SCHEDULER_TICK_SECONDS"
           } > "$env_file"
           chmod 600 "$env_file"
 

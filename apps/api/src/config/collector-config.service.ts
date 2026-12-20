@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 
 export const DEFAULT_MAX_PAGES_PER_RUN = 50;
+export const DEFAULT_SCHEDULER_TICK_SECONDS = 60;
 
 export interface CollectorConfig {
   hhConnectorBaseUrl: string;
   hhConnectorApiKey: string;
   adminApiKey: string;
   maxPagesPerRun: number;
+  schedulerTickSeconds: number;
 }
 
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {
@@ -40,7 +42,15 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
     throw new Error('COLLECTOR_MAX_PAGES_PER_RUN must be a positive integer');
   }
 
-  return { hhConnectorBaseUrl, hhConnectorApiKey, adminApiKey, maxPagesPerRun };
+  const rawSchedulerTick = env.COLLECTOR_SCHEDULER_TICK_SECONDS;
+  const schedulerTickSeconds = rawSchedulerTick === undefined || rawSchedulerTick.trim() === ''
+    ? DEFAULT_SCHEDULER_TICK_SECONDS
+    : Number(rawSchedulerTick);
+  if (!Number.isSafeInteger(schedulerTickSeconds) || schedulerTickSeconds < 1) {
+    throw new Error('COLLECTOR_SCHEDULER_TICK_SECONDS must be a positive integer');
+  }
+
+  return { hhConnectorBaseUrl, hhConnectorApiKey, adminApiKey, maxPagesPerRun, schedulerTickSeconds };
 }
 
 @Injectable()

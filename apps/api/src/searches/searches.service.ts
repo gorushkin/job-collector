@@ -29,6 +29,17 @@ export class SearchesService {
   async list(): Promise<SearchWithLastRun[]> {
     const rows = await this.database.db.select().from(searches)
       .orderBy(searches.createdAt, searches.id);
+    return this.withLastRuns(rows);
+  }
+
+  async listEnabledWithLastRun(): Promise<SearchWithLastRun[]> {
+    const rows = await this.database.db.select().from(searches)
+      .where(eq(searches.enabled, true))
+      .orderBy(searches.createdAt, searches.id);
+    return this.withLastRuns(rows);
+  }
+
+  private async withLastRuns(rows: Search[]): Promise<SearchWithLastRun[]> {
     if (rows.length === 0) {
       return [];
     }
@@ -47,9 +58,14 @@ export class SearchesService {
   }
 
   async get(id: string): Promise<SearchWithLastRun> {
-    const [search] = await this.database.db.select().from(searches).where(eq(searches.id, id));
+    const search = await this.find(id);
     if (!search) throw new NotFoundException('Search not found');
     return { ...search, lastRun: await this.getLastRun(id) };
+  }
+
+  async find(id: string): Promise<Search | null> {
+    const [search] = await this.database.db.select().from(searches).where(eq(searches.id, id));
+    return search ?? null;
   }
 
   async update(id: string, input: PatchSearch): Promise<SearchWithLastRun> {

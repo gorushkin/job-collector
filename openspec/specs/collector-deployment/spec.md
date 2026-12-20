@@ -22,7 +22,7 @@ Push в `master` SHALL запускать сборку и автоматичес
 - **THEN** на VPS разворачиваются образы с тегом SHA коммита, а не `latest`
 
 ### Requirement: Развёртывание и конфигурация на VPS
-Workflow SHALL разворачивать production-стек на VPS из опубликованных образов через Docker Compose. Runtime-окружение SHALL формироваться из переменных и секретов GitHub и передаваться на VPS; секреты MUST NOT попадать в репозиторий, образы или журналы. Сервис Collector SHALL сохранять имя `job-collector`.
+Workflow SHALL разворачивать production-стек на VPS из опубликованных образов через Docker Compose. Runtime-окружение SHALL формироваться из переменных и секретов GitHub и передаваться на VPS; секреты MUST NOT попадать в репозиторий, образы или журналы. Сервис Collector SHALL сохранять имя `job-collector`. Runtime-окружение SHALL включать период тика планировщика из переменной выпуска `COLLECTOR_SCHEDULER_TICK_SECONDS`; при её отсутствии SHALL использоваться значение 60 секунд. Workflow SHALL проверять, что заданное значение периода тика — целое положительное число, до развёртывания.
 
 #### Scenario: Развёртывание нового SHA
 - **WHEN** workflow разворачивает успешно опубликованный SHA
@@ -34,7 +34,15 @@ Workflow SHALL разворачивать production-стек на VPS из оп
 
 #### Scenario: Обязательные настройки приложения
 - **WHEN** сервис Collector запускается на VPS
-- **THEN** он получает адрес и ключ HH Connector, ключ доступа Collector API, строку подключения к БД и лимит страниц из настроек выпуска
+- **THEN** он получает адрес и ключ HH Connector, ключ доступа Collector API, строку подключения к БД, лимит страниц и период тика планировщика из настроек выпуска
+
+#### Scenario: Период тика не задан
+- **WHEN** переменная `COLLECTOR_SCHEDULER_TICK_SECONDS` не задана в настройках выпуска
+- **THEN** API получает значение по умолчанию 60 секунд
+
+#### Scenario: Некорректный период тика
+- **WHEN** заданная переменная `COLLECTOR_SCHEDULER_TICK_SECONDS` не является целым положительным числом
+- **THEN** workflow завершается ошибкой до развёртывания
 
 ### Requirement: Сеть приложения и изоляция базы данных
 Production-сервис Collector SHALL быть подключён к существующей сети `timeweeb`, через которую его видят proxy и HH Connector. PostgreSQL MUST работать только во внутренней сети Compose, MUST NOT подключаться к сети `timeweeb` и MUST NOT публиковать порт на хосте. Collector API SHALL обращаться к HH Connector по внутреннему адресу `http://hh-connector:3000`. Сервис миграций SHALL иметь доступ к базе данных и MUST NOT подключаться к сети `timeweeb`.
