@@ -2,16 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { formatDateTime } from '@/lib/date';
 import { ApiError } from '../api/http';
+import { VacancyTable } from '../vacancies/VacancyTable';
 import { searchVacancies } from './api';
 import { filtersFromSearch } from './pageSearch';
 
@@ -101,47 +93,7 @@ export function SearchPage() {
     } else {
       content = (
         <>
-          <div className="overflow-x-auto rounded-xl border bg-background">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Название</TableHead>
-                  <TableHead>Работодатель</TableHead>
-                  <TableHead>Зарплата</TableHead>
-                  <TableHead>Локация</TableHead>
-                  <TableHead>Отклики</TableHead>
-                  <TableHead>Всего откликов</TableHead>
-                  <TableHead>Опубликовано</TableHead>
-                  <TableHead>Создано</TableHead>
-                  <TableHead>Изменено</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((vacancy) => (
-                  <TableRow key={vacancy.id}>
-                    <TableCell className="font-medium">
-                      <a
-                        href={vacancy.externalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {vacancy.title ?? 'Без названия'}
-                      </a>
-                    </TableCell>
-                    <TableCell>{vacancy.employerName ?? '—'}</TableCell>
-                    <TableCell>{vacancy.salaryText ?? '—'}</TableCell>
-                    <TableCell>{vacancy.location ?? '—'}</TableCell>
-                    <TableCell>{vacancy.responsesCount ?? '—'}</TableCell>
-                    <TableCell>{vacancy.totalResponsesCount ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.publishedAt) ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.sourceCreatedAt) ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(vacancy.lastChangedAt) ?? '—'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <VacancyTable items={items} />
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">Страница {search.page}</p>

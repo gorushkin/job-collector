@@ -1,8 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { formatDateTime } from '@/lib/date';
 import { server } from '../test/setup';
 import { renderApp } from '../test/renderApp';
 import {
@@ -11,8 +10,29 @@ import {
   type VacancyPage,
   type VacancyStatus,
 } from './api';
+import { formatVacancyDate } from './date';
 
 const exampleTitle = 'Frontend developer';
+const now = new Date(2026, 11, 20, 12, 0);
+
+function iso(
+  year: number,
+  monthIndex: number,
+  day: number,
+  hours = 0,
+  minutes = 0,
+): string {
+  return new Date(year, monthIndex, day, hours, minutes).toISOString();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(now);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const exampleVacancy: Vacancy = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -23,15 +43,15 @@ const exampleVacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
-  publishedAt: '2026-12-14T10:00:00.000Z',
-  sourceCreatedAt: '2026-12-01T10:00:00.000Z',
-  lastChangedAt: '2026-12-13T09:30:00.000Z',
+  publishedAt: iso(2026, 11, 14, 10, 0),
+  sourceCreatedAt: iso(2026, 11, 1, 10, 0),
+  lastChangedAt: iso(2026, 11, 13, 9, 30),
   responsesCount: 14,
   totalResponsesCount: 302,
-  firstSeenAt: '2026-12-15T10:00:00.000Z',
-  lastSeenAt: '2026-12-15T11:00:00.000Z',
-  createdAt: '2026-12-15T10:30:00.000Z',
-  updatedAt: '2026-12-15T10:00:00.000Z',
+  firstSeenAt: iso(2026, 11, 15, 10, 0),
+  lastSeenAt: iso(2026, 11, 15, 11, 0),
+  createdAt: iso(2026, 11, 15, 10, 30),
+  updatedAt: iso(2026, 11, 15, 10, 0),
   status: 'old',
 };
 
@@ -49,15 +69,19 @@ function pageResponse(overrides: Partial<VacancyPage> = {}): VacancyPage {
   };
 }
 
-const statusCases: Array<{ status: VacancyStatus; label: string }> = [
-  { status: 'c5min', label: 'Создана < 5 мин' },
-  { status: 'c1h', label: 'Создана < 1 ч' },
-  { status: 'c24h', label: 'Создана < 24 ч' },
-  { status: 'u5min', label: 'Изменена < 5 мин' },
-  { status: 'u1h', label: 'Изменена < 1 ч' },
-  { status: 'u24h', label: 'Изменена < 24 ч' },
-  { status: 'old', label: '—' },
-  { status: 'unknown', label: '—' },
+const statusCases: Array<{
+  status: VacancyStatus;
+  label: string;
+  tone: string | null;
+}> = [
+  { status: 'c5min', label: 'Новая', tone: 'new-strong' },
+  { status: 'c1h', label: 'Новая', tone: 'new-medium' },
+  { status: 'c24h', label: 'Новая', tone: 'new-light' },
+  { status: 'u5min', label: 'Обновлённая', tone: 'updated-strong' },
+  { status: 'u1h', label: 'Обновлённая', tone: 'updated-medium' },
+  { status: 'u24h', label: 'Обновлённая', tone: 'updated-light' },
+  { status: 'old', label: '—', tone: null },
+  { status: 'unknown', label: '—', tone: null },
 ];
 
 describe('vacancy catalog page', () => {
@@ -73,42 +97,47 @@ describe('vacancy catalog page', () => {
     const link = await screen.findByRole('link', { name: exampleTitle });
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
     expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('columnheader', { name: 'Опубликовано' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Прошло' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Название' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Работодатель' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Зарплата' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Локация' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Отклики' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Всего откликов' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Опубликовано' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Создано' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Изменено' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Статус' })).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Опубликовано',
+      'Статус',
+      'Прошло',
       'Название',
       'Работодатель',
-      'Зарплата',
       'Локация',
       'Отклики',
       'Всего откликов',
-      'Опубликовано',
       'Создано',
       'Изменено',
-      'Статус',
     ]);
+    expect(screen.queryByRole('columnheader', { name: 'Зарплата' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Создана в Job Collector' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Впервые найдена' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Последний раз найдена' })).not.toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
-    expect(screen.getByText('100 000 ₽')).toBeInTheDocument();
+    expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
     expect(screen.getByText('Москва')).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.publishedAt)!)).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.sourceCreatedAt)!)).toBeInTheDocument();
+    expect(screen.getByText('14/12/26')).toBeInTheDocument();
+    expect(screen.getByText('01/12/26')).toBeInTheDocument();
+    expect(screen.getByText('13/12/26')).toBeInTheDocument();
+    expect(screen.getByText('7 д')).toBeInTheDocument();
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText('302')).toBeInTheDocument();
-    expect(screen.getByText(formatDateTime(exampleVacancy.lastChangedAt)!)).toBeInTheDocument();
-    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
-    expect(screen.queryByText(formatDateTime(exampleVacancy.firstSeenAt)!)).not.toBeInTheDocument();
-    expect(screen.queryByText(formatDateTime(exampleVacancy.lastSeenAt)!)).not.toBeInTheDocument();
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.firstSeenAt, now)!))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.lastSeenAt, now)!))
+      .not.toBeInTheDocument();
     expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
   });
 
@@ -120,7 +149,7 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.getAllByText('—')).toHaveLength(3);
   });
 
   it('shows absence markers for new nullable fields and a fallback for an empty title', async () => {
@@ -140,7 +169,7 @@ describe('vacancy catalog page', () => {
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
-    expect(screen.getAllByText('—')).toHaveLength(7);
+    expect(screen.getAllByText('—')).toHaveLength(6);
   });
 
   it('shows absence markers for missing connector dates without falling back to Job Collector time', async () => {
@@ -156,8 +185,9 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(4);
-    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(5);
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
+      .not.toBeInTheDocument();
   });
 
   it('shows status labels from the API and does not recalculate them from dates', async () => {
@@ -175,12 +205,17 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     expect(await screen.findByRole('link', { name: 'Vacancy 0' })).toBeInTheDocument();
 
-    for (const { label } of statusCases) {
-      if (label !== '—') {
-        expect(screen.getByText(label)).toBeInTheDocument();
+    for (const [index, { label, tone }] of statusCases.entries()) {
+      const row = screen.getByRole('link', { name: `Vacancy ${index}` }).closest('tr');
+      expect(row).not.toBeNull();
+      const cells = within(row!).getAllByRole('cell');
+      expect(cells[1]).toHaveTextContent(label);
+      if (tone === null) {
+        expect(row).not.toHaveAttribute('data-vacancy-tone');
+      } else {
+        expect(row).toHaveAttribute('data-vacancy-tone', tone);
       }
     }
-    expect(screen.getAllByText('—')).toHaveLength(2);
   });
 
   it('shows an empty catalog without pagination', async () => {

@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import type { Vacancy, VacancyStatus } from './api';
+import { VacancyTable } from './VacancyTable';
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+const now = new Date(2026, 11, 20, 12, 0);
+
+function iso(
+  year: number,
+  monthIndex: number,
+  day: number,
+  hours = 0,
+  minutes = 0,
+): string {
+  return new Date(year, monthIndex, day, hours, minutes).toISOString();
+}
+
+function ago(milliseconds: number): string {
+  return new Date(now.getTime() - milliseconds).toISOString();
+}
+
+const baseVacancy: Vacancy = {
+  id: '11111111-1111-4111-8111-111111111111',
+  source: 'hh',
+  externalId: 'external-1',
+  title: 'Frontend developer',
+  externalUrl: 'https://hh.ru/vacancy/1',
+  employerName: 'Acme',
+  salaryText: '100 000 ₽',
+  location: 'Москва',
+  publishedAt: iso(2026, 11, 20, 10, 5),
+  sourceCreatedAt: iso(2020, 0, 2, 15, 4),
+  lastChangedAt: iso(2026, 11, 19, 9, 30),
+  responsesCount: 14,
+  totalResponsesCount: 302,
+  firstSeenAt: iso(2026, 11, 19, 10, 0),
+  lastSeenAt: iso(2026, 11, 20, 11, 0),
+  createdAt: iso(2026, 11, 19, 10, 30),
+  updatedAt: iso(2026, 11, 19, 10, 0),
+  status: 'old',
+};
+
+function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
+  return { ...baseVacancy, ...overrides };
+}
+
+function rowFor(title: string): HTMLTableRowElement {
+  const link = screen.getByRole('link', { name: title });
+  const row = link.closest('tr');
+  if (!row) {
+    throw new Error(`row not found for ${title}`);
+  }
+  return row;
+}
+
+describe('VacancyTable', () => {
+  it('renders the shared columns and does not render salary', () => {
+    render(<VacancyTable items={[vacancy()]} now={now} />);
+
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Опубликовано',
+      'Статус',
+      'Прошло',
+      'Название',
+      'Работодатель',
+      'Локация',
+      'Отклики',
+      'Всего откликов',
+      'Создано',
+      'Изменено',
+    ]);
+    expect(screen.queryByRole('columnheader', { name: 'Зарплата' })).not.toBeInTheDocument();
+    expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
+  });
+
+  it('formats dates and elapsed time for every status', () => {
+    const items = [
+      vacancy({
+        title: 'New vacancy',
+        status: 'c5min',
+        publishedAt: iso(2026, 11, 20, 10, 5),
+        sourceCreatedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: ago(MINUTE_MS),
+      }),
+      vacancy({
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'Updated vacancy',
+        status: 'u1h',
+        publishedAt: iso(2020, 0, 2, 15, 4),
+        sourceCreatedAt: iso(2020, 0, 1, 15, 4),
+        lastChangedAt: ago(60 * MINUTE_MS),
+      }),
+      vacancy({
+        id: '33333333-3333-4333-8333-333333333333',
+        title: 'Old vacancy',
+        status: 'old',
+        sourceCreatedAt: ago(5 * DAY_MS),
+        lastChangedAt: ago(2 * DAY_MS),
+      }),
+      vacancy({
+        id: '44444444-4444-4444-8444-444444444444',
+        title: 'Unknown vacancy',
+        status: 'unknown',
+        publishedAt: null,
+        sourceCreatedAt: null,
+        lastChangedAt: null,
+      }),
+    ];
+
+    render(<VacancyTable items={items} now={now} />);
+
+    const newRow = within(rowFor('New vacancy'));
+    expect(newRow.getByText('10:05')).toBeInTheDocument();
+    expect(newRow.getByText('11:59')).toBeInTheDocument();
+    expect(newRow.getByText('5 мин')).toBeInTheDocument();
+
+    const updatedRow = within(rowFor('Updated vacancy'));
+    expect(updatedRow.getByText('02/01/20')).toBeInTheDocument();
+    expect(updatedRow.getByText('01/01/20')).toBeInTheDocument();
+    expect(updatedRow.getByText('11:00')).toBeInTheDocument();
+    expect(updatedRow.getByText('1 ч')).toBeInTheDocument();
+
+    const oldRow = within(rowFor('Old vacancy'));
+    expect(oldRow.getByText('2 д')).toBeInTheDocument();
+
+    const unknownRow = within(rowFor('Unknown vacancy'));
+    expect(unknownRow.getAllByText('—')).toHaveLength(5);
+  });
+
+  it('shows new and updated labels and row tones from the API status', () => {
+    const cases: Array<{ status: VacancyStatus; label: string; tone: string | null }> = [
+      { status: 'c5min', label: 'Новая', tone: 'new-strong' },
+      { status: 'c1h', label: 'Новая', tone: 'new-medium' },
+      { status: 'c24h', label: 'Новая', tone: 'new-light' },
+      { status: 'u5min', label: 'Обновлённая', tone: 'updated-strong' },
+      { status: 'u1h', label: 'Обновлённая', tone: 'updated-medium' },
+      { status: 'u24h', label: 'Обновлённая', tone: 'updated-light' },
+      { status: 'old', label: '—', tone: null },
+      { status: 'unknown', label: '—', tone: null },
+    ];
+    const items = cases.map(({ status }, index) => vacancy({
+      id: `00000000-0000-4000-8000-00000000000${index}`,
+      externalId: `external-${index}`,
+      title: `Vacancy ${index}`,
+      status,
+    }));
+
+    render(<VacancyTable items={items} now={now} />);
+
+    for (const [index, { label, tone }] of cases.entries()) {
+      const row = rowFor(`Vacancy ${index}`);
+      const cells = within(row).getAllByRole('cell');
+      expect(cells[1]).toHaveTextContent(label);
+      if (tone === null) {
+        expect(row).not.toHaveAttribute('data-vacancy-tone');
+      } else {
+        expect(row).toHaveAttribute('data-vacancy-tone', tone);
+      }
+    }
+  });
+
+  it('links to the original vacancy and falls back to a placeholder title', () => {
+    render(<VacancyTable items={[vacancy({ title: null })]} now={now} />);
+
+    const link = screen.getByRole('link', { name: 'Без названия' });
+    expect(link).toHaveAttribute('href', baseVacancy.externalUrl);
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+});

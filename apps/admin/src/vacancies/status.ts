@@ -1,14 +1,35 @@
 import type { VacancyStatus } from './api';
 
+export type VacancyRowTone =
+  | 'new-strong'
+  | 'new-medium'
+  | 'new-light'
+  | 'updated-strong'
+  | 'updated-medium'
+  | 'updated-light';
+
 const statusLabels: Partial<Record<VacancyStatus, string>> = {
-  c5min: 'Создана < 5 мин',
-  c1h: 'Создана < 1 ч',
-  c24h: 'Создана < 24 ч',
-  u5min: 'Изменена < 5 мин',
-  u1h: 'Изменена < 1 ч',
-  u24h: 'Изменена < 24 ч',
+  c5min: 'Новая',
+  c1h: 'Новая',
+  c24h: 'Новая',
+  u5min: 'Обновлённая',
+  u1h: 'Обновлённая',
+  u24h: 'Обновлённая',
+};
+
+const statusTones: Partial<Record<VacancyStatus, VacancyRowTone>> = {
+  c5min: 'new-strong',
+  c1h: 'new-medium',
+  c24h: 'new-light',
+  u5min: 'updated-strong',
+  u1h: 'updated-medium',
+  u24h: 'updated-light',
 };
 
 export function formatVacancyStatus(status: VacancyStatus): string {
   return statusLabels[status] ?? '—';
+}
+
+export function getVacancyRowTone(status: VacancyStatus): VacancyRowTone | null {
+  return statusTones[status] ?? null;
 }

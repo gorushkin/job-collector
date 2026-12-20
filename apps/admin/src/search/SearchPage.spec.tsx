@@ -1,15 +1,35 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { formatDateTime } from '@/lib/date';
 import { server } from '../test/setup';
 import { renderApp } from '../test/renderApp';
 import type { SearchFilters } from '../searches/api';
 import type { Vacancy } from '../vacancies/api';
+import { formatVacancyDate } from '../vacancies/date';
 import type { SearchPageResult } from './api';
 
 const exampleTitle = 'Frontend developer';
+const now = new Date(2026, 11, 20, 12, 0);
+
+function iso(
+  year: number,
+  monthIndex: number,
+  day: number,
+  hours = 0,
+  minutes = 0,
+): string {
+  return new Date(year, monthIndex, day, hours, minutes).toISOString();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(now);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const exampleVacancy: Vacancy = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -20,15 +40,15 @@ const exampleVacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
-  publishedAt: '2026-12-14T10:00:00.000Z',
-  sourceCreatedAt: '2026-12-01T10:00:00.000Z',
-  lastChangedAt: '2026-12-15T10:00:00.000Z',
+  publishedAt: iso(2026, 11, 14, 10, 0),
+  sourceCreatedAt: iso(2026, 11, 1, 10, 0),
+  lastChangedAt: iso(2026, 11, 15, 10, 0),
   responsesCount: 14,
   totalResponsesCount: 302,
-  firstSeenAt: '2026-12-15T10:00:00.000Z',
-  lastSeenAt: '2026-12-15T11:00:00.000Z',
-  createdAt: '2026-12-15T10:30:00.000Z',
-  updatedAt: '2026-12-15T10:00:00.000Z',
+  firstSeenAt: iso(2026, 11, 16, 10, 0),
+  lastSeenAt: iso(2026, 11, 16, 11, 0),
+  createdAt: iso(2026, 11, 16, 10, 30),
+  updatedAt: iso(2026, 11, 16, 10, 0),
   status: 'old',
 };
 
@@ -82,13 +102,14 @@ describe('interactive search page', () => {
     });
     expect(screen.getByRole('heading', { name: 'Поиск вакансий' })).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Опубликовано',
+      'Статус',
+      'Прошло',
       'Название',
       'Работодатель',
-      'Зарплата',
       'Локация',
       'Отклики',
       'Всего откликов',
-      'Опубликовано',
       'Создано',
       'Изменено',
     ]);
@@ -98,14 +119,16 @@ describe('interactive search page', () => {
       'Second result',
     ]);
     expect(screen.getAllByText('Acme')).toHaveLength(2);
-    expect(screen.getAllByText(formatDateTime(exampleVacancy.publishedAt)!))
-      .toHaveLength(2);
-    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
+    expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
+    expect(screen.getAllByText('14/12/26')).toHaveLength(2);
+    expect(screen.getAllByText('5 д')).toHaveLength(2);
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
+      .not.toBeInTheDocument();
     expect(screen.getByText('Страница 2')).toBeInTheDocument();
     expect(screen.queryByText(/Всего вакансий/)).not.toBeInTheDocument();
   });
 
-  it('does not show the vacancy status returned by the API', async () => {
+  it('shows the vacancy status returned by the API', async () => {
     server.use(http.post('/api/v1/search', () => HttpResponse.json(searchResult({
       items: [vacancy({ status: 'c5min' })],
     }))));
@@ -113,7 +136,10 @@ describe('interactive search page', () => {
     renderApp(['/search?text=React']);
     expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
 
-    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Статус' })).toBeInTheDocument();
+    expect(screen.getByText('Новая')).toBeInTheDocument();
+    const row = screen.getByRole('link', { name: exampleTitle }).closest('tr');
+    expect(row).toHaveAttribute('data-vacancy-tone', 'new-strong');
     expect(screen.queryByText('Создана < 5 мин')).not.toBeInTheDocument();
   });
 
@@ -315,9 +341,11 @@ describe('interactive search page', () => {
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
-    expect(screen.getAllByText('—')).toHaveLength(8);
-    expect(screen.queryByText(formatDateTime(exampleVacancy.createdAt)!)).not.toBeInTheDocument();
-    expect(screen.queryByText(formatDateTime(exampleVacancy.firstSeenAt)!)).not.toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(9);
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText(formatVacancyDate(exampleVacancy.firstSeenAt, now)!))
+      .not.toBeInTheDocument();
 
     await userEvent.click(screen.getAllByText('—')[0]);
     expect(router.state.location.pathname).toBe('/search');
