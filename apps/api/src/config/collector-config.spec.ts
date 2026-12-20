@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_LOG_MAX_ENTRIES,
+  DEFAULT_LOG_MODE,
   DEFAULT_MAX_PAGES_PER_RUN,
   DEFAULT_SCHEDULER_TICK_SECONDS,
   readCollectorConfig,
@@ -19,9 +21,13 @@ describe('collector configuration', () => {
       adminApiKey: validEnv.ADMIN_API_KEY,
       maxPagesPerRun: DEFAULT_MAX_PAGES_PER_RUN,
       schedulerTickSeconds: DEFAULT_SCHEDULER_TICK_SECONDS,
+      logMode: DEFAULT_LOG_MODE,
+      logMaxEntries: DEFAULT_LOG_MAX_ENTRIES,
     });
     expect(DEFAULT_MAX_PAGES_PER_RUN).toBe(50);
     expect(DEFAULT_SCHEDULER_TICK_SECONDS).toBe(60);
+    expect(DEFAULT_LOG_MODE).toBe('basic');
+    expect(DEFAULT_LOG_MAX_ENTRIES).toBe(500);
   });
 
   it('accepts a positive page limit override', () => {
@@ -81,6 +87,51 @@ describe('collector configuration', () => {
         ...validEnv,
         COLLECTOR_SCHEDULER_TICK_SECONDS: value,
       })).toThrow();
+    },
+  );
+
+  it.each([undefined, ''])('uses the default log mode for %j', (value) => {
+    expect(readCollectorConfig({
+      ...validEnv,
+      COLLECTOR_LOG_MODE: value,
+    }).logMode).toBe(DEFAULT_LOG_MODE);
+  });
+
+  it('accepts a full log mode override', () => {
+    expect(readCollectorConfig({
+      ...validEnv,
+      COLLECTOR_LOG_MODE: 'full',
+    }).logMode).toBe('full');
+  });
+
+  it.each(['none', 'BASIC', 'FULL'])('rejects invalid log mode: %s', (value) => {
+    expect(() => readCollectorConfig({
+      ...validEnv,
+      COLLECTOR_LOG_MODE: value,
+    })).toThrow('COLLECTOR_LOG_MODE must be basic or full');
+  });
+
+  it.each([undefined, ''])('uses the default log limit for %j', (value) => {
+    expect(readCollectorConfig({
+      ...validEnv,
+      COLLECTOR_LOG_MAX_ENTRIES: value,
+    }).logMaxEntries).toBe(DEFAULT_LOG_MAX_ENTRIES);
+  });
+
+  it('accepts a log limit override, including values above 500', () => {
+    expect(readCollectorConfig({
+      ...validEnv,
+      COLLECTOR_LOG_MAX_ENTRIES: '1000',
+    }).logMaxEntries).toBe(1000);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '9007199254740992'])(
+    'rejects invalid log limit: %s',
+    (value) => {
+      expect(() => readCollectorConfig({
+        ...validEnv,
+        COLLECTOR_LOG_MAX_ENTRIES: value,
+      })).toThrow('COLLECTOR_LOG_MAX_ENTRIES must be a positive integer');
     },
   );
 });

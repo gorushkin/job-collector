@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { App } from './App';
+import { ActivityLogPage } from './activity-log/ActivityLogPage';
 import { normalizeBasePath } from './lib/basePath';
 import { parseSearchParams, stringifySearchParams } from './lib/searchParams';
 import { SearchPage } from './search/SearchPage';
@@ -31,6 +32,12 @@ const vacanciesRoute = createRoute({
   component: VacanciesPage,
 });
 
+const logsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/logs',
+  component: ActivityLogPage,
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/search',
@@ -42,6 +49,7 @@ export const routeTree = rootRoute.addChildren([
   indexRoute,
   searchesRoute,
   vacanciesRoute,
+  logsRoute,
   searchRoute,
 ]);
 

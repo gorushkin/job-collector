@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ActivityLogController } from './activity-log/activity-log.controller.js';
+import { ActivityLogRejectionFilter } from './activity-log/activity-log-rejection.filter.js';
+import { ActivityLogService } from './activity-log/activity-log.service.js';
 import { ApiKeyGuard } from './auth/api-key.guard.js';
 import { CollectionSchedulerService } from './collection/collection-scheduler.service.js';
 import { CollectionService } from './collection/collection.service.js';
@@ -19,6 +22,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
 
 @Module({
   controllers: [
+    ActivityLogController,
     SearchesController,
     RunsController,
     VacanciesController,
@@ -28,6 +32,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
   ],
   providers: [
     DatabaseService,
+    ActivityLogService,
     SearchesService,
     VacanciesService,
     CollectorConfigService,
@@ -37,6 +42,7 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
     CollectionSchedulerService,
     InteractiveSearchService,
     { provide: APP_GUARD, useClass: ApiKeyGuard },
+    { provide: APP_FILTER, useClass: ActivityLogRejectionFilter },
   ],
 })
 export class AppModule {}

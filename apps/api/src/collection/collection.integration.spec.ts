@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { ActivityLogService } from '../activity-log/activity-log.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { SearchesController } from '../searches/searches.controller.js';
@@ -44,6 +45,7 @@ Module({
   controllers: [SearchesController, RunsController],
   providers: [
     DatabaseService,
+    ActivityLogService,
     SearchesService,
     CollectorConfigService,
     { provide: HhConnectorClient, useValue: fakeConnector },

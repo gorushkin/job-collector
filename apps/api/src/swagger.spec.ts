@@ -4,6 +4,9 @@ import { APP_GUARD, NestFactory } from '@nestjs/core';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiKeyGuard } from './auth/api-key.guard.js';
+import { ActivityLogController } from './activity-log/activity-log.controller.js';
+import { ActivityLogService } from './activity-log/activity-log.service.js';
+import { ACTIVITY_LOG_EVENT_TYPES } from './activity-log/activity-log.types.js';
 import { CollectorConfigService } from './config/collector-config.service.js';
 import { SearchesController } from './searches/searches.controller.js';
 import { SearchesService } from './searches/searches.service.js';
@@ -27,6 +30,7 @@ class TestModule {}
 
 Module({
   controllers: [
+    ActivityLogController,
     SearchesController,
     RunsController,
     VacanciesController,
@@ -34,6 +38,7 @@ Module({
     InteractiveSearchController,
   ],
   providers: [
+    ActivityLogService,
     { provide: SearchesService, useValue: {} },
     { provide: CollectionService, useValue: {} },
     { provide: VacanciesService, useValue: {} },
@@ -119,9 +124,11 @@ describe('OpenAPI operations', () => {
     const catalog = body.paths['/api/v1/vacancies'];
     const diagnostics = body.paths['/api/v1/hh-connector/diagnostics'];
     const interactiveSearch = body.paths['/api/v1/search'];
+    const logs = body.paths['/api/v1/logs'];
 
     expect(Object.keys(body.paths).sort()).toEqual([
       '/api/v1/hh-connector/diagnostics',
+      '/api/v1/logs',
       '/api/v1/search',
       '/api/v1/searches',
       '/api/v1/searches/{id}',
@@ -136,6 +143,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(catalog)).toEqual(['get']);
     expect(Object.keys(diagnostics)).toEqual(['get']);
     expect(Object.keys(interactiveSearch)).toEqual(['post']);
+    expect(Object.keys(logs)).toEqual(['get']);
     expect(Object.keys(collection.post.responses).sort()).toEqual(['201', '400', '401']);
     expect(Object.keys(collection.get.responses)).toEqual(['200', '401']);
     expect(Object.keys(item.get.responses).sort()).toEqual(['200', '400', '401', '404']);
@@ -146,6 +154,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400', '401']);
     expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '401', '502']);
     expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '401', '502']);
+    expect(Object.keys(logs.get.responses).sort()).toEqual(['200', '401']);
     expect(collection.get.responses['401'].content['application/json'].schema.properties.errorCode.enum)
       .toEqual(['UNAUTHORIZED']);
 
@@ -255,6 +264,27 @@ describe('OpenAPI operations', () => {
       .schema.properties.errorCode.enum).toEqual(['INVALID_SEARCH_QUERY']);
     expect(interactiveSearch.post.responses['502'].content['application/json']
       .schema.required).toEqual(['errorCode', 'message', 'statusCode', 'error']);
+    const logResponse = logs.get.responses['200'].content['application/json'].schema;
+    expect(logResponse.required).toEqual(['mode', 'maxEntries', 'entries']);
+    expect(logResponse.properties.mode.enum).toEqual(['basic', 'full']);
+    expect(logResponse.properties.maxEntries.type).toBe('integer');
+    expect(logResponse.properties.entries.type).toBe('array');
+    const logEntry = logResponse.properties.entries.items;
+    expect(logEntry.required).toEqual(['id', 'occurredAt', 'type', 'searchId', 'searchName']);
+    expect(logEntry.properties.type.enum).toEqual([...ACTIVITY_LOG_EVENT_TYPES]);
+    expect(logEntry.properties.id.type).toBe('integer');
+    expect(logEntry.properties.occurredAt.format).toBe('date-time');
+    expect(logEntry.properties.searchId.nullable).toBe(true);
+    expect(logEntry.properties.searchName.nullable).toBe(true);
+    for (const field of [
+      'changedFields', 'enabledBefore', 'enabledAfter', 'trigger', 'status',
+      'fetchedCount', 'insertedCount', 'updatedCount', 'unchangedCount',
+      'error', 'operation', 'httpStatus', 'errorCode',
+    ]) {
+      expect(logEntry.properties[field]).toBeDefined();
+    }
+    expect(logs.get.responses['401'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['UNAUTHORIZED']);
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_BASE_URL');
     expect(JSON.stringify(diagnostics)).not.toContain('HH_CONNECTOR_API_KEY');
     expect(JSON.stringify(body)).not.toContain(ADMIN_API_KEY);

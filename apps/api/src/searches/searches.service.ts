@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { desc, eq, inArray } from 'drizzle-orm';
+import { ActivityLogService } from '../activity-log/activity-log.service.js';
+import type { SearchChangedField } from '../activity-log/activity-log.types.js';
 import { DatabaseService } from '../db/database.service.js';
 import {
   collectionRuns,
@@ -13,7 +16,10 @@ export type SearchWithLastRun = Search & { lastRun: CollectionRun | null };
 
 @Injectable()
 export class SearchesService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly activityLog: ActivityLogService,
+  ) {}
 
   async create(input: CreateSearch): Promise<SearchWithLastRun> {
     const [search] = await this.database.db.insert(searches).values({
@@ -23,6 +29,11 @@ export class SearchesService {
       filters: input.filters,
       enabled: false,
     }).returning();
+    this.activityLog.record({
+      type: 'search.created',
+      searchId: search.id,
+      searchName: search.name,
+    });
     return { ...search, lastRun: null };
   }
 
@@ -69,17 +80,52 @@ export class SearchesService {
   }
 
   async update(id: string, input: PatchSearch): Promise<SearchWithLastRun> {
+    const existing = await this.find(id);
+    if (!existing) throw new NotFoundException('Search not found');
+
     const [search] = await this.database.db.update(searches).set({
       ...input,
       updatedAt: new Date(),
     }).where(eq(searches.id, id)).returning();
     if (!search) throw new NotFoundException('Search not found');
+
+    const changedFields: SearchChangedField[] = [];
+    if (search.name !== existing.name) changedFields.push('name');
+    if (search.description !== existing.description) changedFields.push('description');
+    if (search.intervalSeconds !== existing.intervalSeconds) changedFields.push('intervalSeconds');
+    if (!isDeepStrictEqual(search.filters, existing.filters)) changedFields.push('filters');
+
+    if (changedFields.length > 0) {
+      this.activityLog.record({
+        type: 'search.updated',
+        searchId: search.id,
+        searchName: search.name,
+        changedFields,
+      });
+    }
+    if (search.enabled !== existing.enabled) {
+      this.activityLog.record({
+        type: 'search.status_changed',
+        searchId: search.id,
+        searchName: search.name,
+        enabledBefore: existing.enabled,
+        enabledAfter: search.enabled,
+      });
+    }
+
     return { ...search, lastRun: await this.getLastRun(id) };
   }
 
   async remove(id: string): Promise<void> {
-    const deleted = await this.database.db.delete(searches).where(eq(searches.id, id)).returning({ id: searches.id });
-    if (deleted.length === 0) throw new NotFoundException('Search not found');
+    const [deleted] = await this.database.db.delete(searches)
+      .where(eq(searches.id, id))
+      .returning({ id: searches.id, name: searches.name });
+    if (!deleted) throw new NotFoundException('Search not found');
+    this.activityLog.record({
+      type: 'search.deleted',
+      searchId: deleted.id,
+      searchName: deleted.name,
+    });
   }
 
   private async getLastRun(searchId: string): Promise<CollectionRun | null> {

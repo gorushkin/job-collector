@@ -47,6 +47,13 @@ export function App() {
               >
                 Вакансии
               </Link>
+              <Link
+                to="/logs"
+                inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
+                activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
+              >
+                Журнал
+              </Link>
             </nav>
             <DiagnosticsDialog />
             <Button variant="ghost" size="sm" onClick={() => clearApiKey()}>

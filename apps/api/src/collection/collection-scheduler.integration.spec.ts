@@ -4,6 +4,7 @@ import { Module, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActivityLogService } from '../activity-log/activity-log.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { SearchesService, type SearchWithLastRun } from '../searches/searches.service.js';
@@ -37,6 +38,7 @@ class SchedulerTestModule {}
 Module({
   providers: [
     DatabaseService,
+    ActivityLogService,
     SearchesService,
     CollectorConfigService,
     { provide: HhConnectorClient, useValue: fakeConnector },

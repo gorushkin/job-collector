@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiKeyGuard } from '../auth/api-key.guard.js';
+import { ActivityLogService } from '../activity-log/activity-log.service.js';
 import {
   HhConnectorClient,
   HhConnectorError,
@@ -43,6 +44,7 @@ Module({
   controllers: [InteractiveSearchController, SearchesController, VacanciesController],
   providers: [
     DatabaseService,
+    ActivityLogService,
     InteractiveSearchService,
     SearchesService,
     VacanciesService,

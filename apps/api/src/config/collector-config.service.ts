@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 export const DEFAULT_MAX_PAGES_PER_RUN = 50;
 export const DEFAULT_SCHEDULER_TICK_SECONDS = 60;
+export const DEFAULT_LOG_MODE: LogMode = 'basic';
+export const DEFAULT_LOG_MAX_ENTRIES = 500;
+
+export type LogMode = 'basic' | 'full';
 
 export interface CollectorConfig {
   hhConnectorBaseUrl: string;
@@ -9,6 +13,8 @@ export interface CollectorConfig {
   adminApiKey: string;
   maxPagesPerRun: number;
   schedulerTickSeconds: number;
+  logMode: LogMode;
+  logMaxEntries: number;
 }
 
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {
@@ -50,7 +56,33 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
     throw new Error('COLLECTOR_SCHEDULER_TICK_SECONDS must be a positive integer');
   }
 
-  return { hhConnectorBaseUrl, hhConnectorApiKey, adminApiKey, maxPagesPerRun, schedulerTickSeconds };
+  const rawLogMode = env.COLLECTOR_LOG_MODE?.trim();
+  let logMode: LogMode;
+  if (rawLogMode === undefined || rawLogMode === '') {
+    logMode = DEFAULT_LOG_MODE;
+  } else if (rawLogMode === 'basic' || rawLogMode === 'full') {
+    logMode = rawLogMode;
+  } else {
+    throw new Error('COLLECTOR_LOG_MODE must be basic or full');
+  }
+
+  const rawLogMaxEntries = env.COLLECTOR_LOG_MAX_ENTRIES;
+  const logMaxEntries = rawLogMaxEntries === undefined || rawLogMaxEntries.trim() === ''
+    ? DEFAULT_LOG_MAX_ENTRIES
+    : Number(rawLogMaxEntries);
+  if (!Number.isSafeInteger(logMaxEntries) || logMaxEntries < 1) {
+    throw new Error('COLLECTOR_LOG_MAX_ENTRIES must be a positive integer');
+  }
+
+  return {
+    hhConnectorBaseUrl,
+    hhConnectorApiKey,
+    adminApiKey,
+    maxPagesPerRun,
+    schedulerTickSeconds,
+    logMode,
+    logMaxEntries,
+  };
 }
 
 @Injectable()

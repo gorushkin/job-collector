@@ -38,6 +38,30 @@ describe('admin navigation', () => {
     expect(screen.getByRole('button', { name: 'Новый поиск' })).toBeInTheDocument();
   });
 
+  it('opens the activity log from navigation and returns to searches', async () => {
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([])),
+      http.get('/api/v1/vacancies', () => HttpResponse.json(emptyPage)),
+      http.get('/api/v1/logs', () => HttpResponse.json({
+        mode: 'basic',
+        maxEntries: 500,
+        entries: [],
+      })),
+    );
+
+    const { router } = renderApp(['/searches']);
+    await screen.findByText('Поисков пока нет');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Журнал' }));
+    expect(await screen.findByRole('heading', { name: 'Журнал' })).toBeInTheDocument();
+    expect(await screen.findByText('Журнал пуст')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/logs');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Поиски' }));
+    expect(await screen.findByText('Поисков пока нет')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/searches');
+  });
+
   it('keeps root-relative links and redirects', async () => {
     server.use(
       http.get('/api/v1/searches', () => HttpResponse.json([])),

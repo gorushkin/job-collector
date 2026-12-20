@@ -6,6 +6,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
+import { ActivityLogService } from '../activity-log/activity-log.service.js';
+import type { TerminalRunStatus } from '../activity-log/activity-log.types.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import {
@@ -36,6 +38,7 @@ export class CollectionService implements OnModuleInit {
     private readonly database: DatabaseService,
     private readonly connector: HhConnectorClient,
     private readonly configService: CollectorConfigService,
+    private readonly activityLog: ActivityLogService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -96,14 +99,14 @@ export class CollectionService implements OnModuleInit {
           trigger,
           status: 'running',
         }).returning();
-        return { run, filters: search.filters };
+        return { run, filters: search.filters, searchName: search.name };
       });
       if (!start) {
         return null;
       }
 
       started = true;
-      void this.executeRun(start.run.id, searchId, start.filters)
+      void this.executeRun(start.run.id, searchId, start.filters, start.searchName)
         .catch((error: unknown) => {
           this.logger.error(
             `Collection run ${start.run.id} failed unexpectedly`,
@@ -133,7 +136,12 @@ export class CollectionService implements OnModuleInit {
     return run;
   }
 
-  private async executeRun(runId: string, searchId: string, filters: SearchFilters): Promise<void> {
+  private async executeRun(
+    runId: string,
+    searchId: string,
+    filters: SearchFilters,
+    searchName: string,
+  ): Promise<void> {
     const maxPages = this.configService.config.maxPagesPerRun;
     const seenExternalIds = new Set<string>();
     let pagesSaved = 0;
@@ -159,15 +167,15 @@ export class CollectionService implements OnModuleInit {
         pagesSaved += 1;
 
         if (connectorPage.hasNextPage === null) {
-          await this.markFinished(runId, 'partial', 'PAGINATION_UNKNOWN');
+          await this.markFinished(runId, searchId, searchName, 'partial', 'PAGINATION_UNKNOWN');
           return;
         }
         if (!connectorPage.hasNextPage) {
-          await this.markFinished(runId, 'success', null);
+          await this.markFinished(runId, searchId, searchName, 'success', null);
           return;
         }
         if (page + 1 >= maxPages) {
-          await this.markFinished(runId, 'partial', 'PAGE_LIMIT_REACHED');
+          await this.markFinished(runId, searchId, searchName, 'partial', 'PAGE_LIMIT_REACHED');
           return;
         }
       }
@@ -186,7 +194,13 @@ export class CollectionService implements OnModuleInit {
           error instanceof Error ? error.stack : String(error),
         );
       }
-      await this.markFinished(runId, pagesSaved > 0 ? 'partial' : 'failed', errorMessage);
+      await this.markFinished(
+        runId,
+        searchId,
+        searchName,
+        pagesSaved > 0 ? 'partial' : 'failed',
+        errorMessage,
+      );
     }
   }
 
@@ -215,14 +229,34 @@ export class CollectionService implements OnModuleInit {
 
   private async markFinished(
     runId: string,
-    status: 'success' | 'partial' | 'failed',
+    searchId: string,
+    searchName: string,
+    status: TerminalRunStatus,
     error: string | null,
   ): Promise<void> {
-    await this.database.db.update(collectionRuns).set({
+    const [run] = await this.database.db.update(collectionRuns).set({
       status,
       finishedAt: new Date(),
       error,
-    }).where(eq(collectionRuns.id, runId));
+    }).where(and(
+      eq(collectionRuns.id, runId),
+      eq(collectionRuns.searchId, searchId),
+    )).returning();
+    if (!run) {
+      return;
+    }
+    this.activityLog.record({
+      type: 'run.finished',
+      searchId,
+      searchName,
+      trigger: run.trigger,
+      status,
+      fetchedCount: run.fetchedCount,
+      insertedCount: run.insertedCount,
+      updatedCount: run.updatedCount,
+      unchangedCount: run.unchangedCount,
+      error: run.error,
+    });
   }
 
   private async savePage(runId: string, searchId: string, cards: VacancyCard[]): Promise<void> {
