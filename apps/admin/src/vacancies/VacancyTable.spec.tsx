@@ -169,4 +169,55 @@ describe('VacancyTable', () => {
     expect(link).toHaveAttribute('href', baseVacancy.externalUrl);
     expect(link).toHaveAttribute('target', '_blank');
   });
+
+  it('hides secondary columns below lg and gives the title its own mobile line', () => {
+    render(<VacancyTable items={[vacancy()]} now={now} />);
+
+    const headers = screen.getAllByRole('columnheader');
+    const hiddenHeaders = new Set([
+      'Статус',
+      'Прошло',
+      'Работодатель',
+      'Локация',
+      'Создано',
+      'Изменено',
+    ]);
+    for (const header of headers) {
+      if (hiddenHeaders.has(header.textContent ?? '')) {
+        expect(header).toHaveClass('hidden', 'lg:table-cell');
+      } else {
+        expect(header).not.toHaveClass('hidden');
+      }
+    }
+
+    expect(headers[3]).toHaveClass('max-lg:order-first', 'max-lg:basis-full');
+    expect(screen.getByRole('table')).toHaveClass('max-lg:block');
+
+    const row = rowFor('Frontend developer');
+    expect(row).toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
+    const cells = within(row).getAllByRole('cell');
+    for (const index of [1, 2, 4, 5, 8, 9]) {
+      expect(cells[index]).toHaveClass('hidden', 'lg:table-cell');
+    }
+    for (const index of [0, 3, 6, 7]) {
+      expect(cells[index]).not.toHaveClass('hidden');
+    }
+    expect(cells[3]).toHaveClass(
+      'max-lg:order-first',
+      'max-lg:basis-full',
+      'max-lg:whitespace-normal',
+      'max-lg:break-words',
+    );
+  });
+
+  it('keeps the desktop columns in the DOM without duplicating mobile content', () => {
+    render(<VacancyTable items={[vacancy()]} now={now} />);
+
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.getByText('Москва')).toBeInTheDocument();
+    expect(screen.getAllByText('10:05')).toHaveLength(1);
+    expect(screen.getAllByText('14')).toHaveLength(1);
+    expect(screen.getAllByText('302')).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Frontend developer' })).toHaveLength(1);
+  });
 });
