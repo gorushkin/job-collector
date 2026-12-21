@@ -7,6 +7,15 @@ import { renderApp } from './test/renderApp';
 
 const emptyPage = { items: [], total: 0, page: 1, limit: 20 };
 
+const emptyStats = {
+  generatedAt: '2026-12-21T10:29:00.000Z',
+  windows: ['1h', '6h', '24h'].map((window) => ({
+    window,
+    added: { total: 0, remote: 0, nonRemote: 0 },
+    updated: { total: 0, remote: 0, nonRemote: 0 },
+  })),
+};
+
 describe('admin navigation', () => {
   it('redirects the root path to the searches page', async () => {
     server.use(http.get('/api/v1/searches', () => HttpResponse.json([])));
@@ -62,6 +71,21 @@ describe('admin navigation', () => {
     expect(router.state.location.pathname).toBe('/searches');
   });
 
+  it('opens the statuses page from navigation', async () => {
+    server.use(
+      http.get('/api/v1/searches', () => HttpResponse.json([])),
+      http.get('/api/v1/vacancies/stats', () => HttpResponse.json(emptyStats)),
+    );
+
+    const { router } = renderApp(['/searches']);
+    await screen.findByText('Поисков пока нет');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Статусы' }));
+    expect(await screen.findByRole('heading', { name: 'Статусы' })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: 'Окно' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/statuses');
+  });
+
   it('keeps root-relative links and redirects', async () => {
     server.use(
       http.get('/api/v1/searches', () => HttpResponse.json([])),
@@ -80,10 +104,11 @@ describe('admin navigation', () => {
     expect(router.history.location.pathname).toBe('/vacancies');
   });
 
-  it('uses the shared 1920px container for the header and both pages', async () => {
+  it('uses the shared 1920px container for the header and pages', async () => {
     server.use(
       http.get('/api/v1/searches', () => HttpResponse.json([])),
       http.get('/api/v1/vacancies', () => HttpResponse.json(emptyPage)),
+      http.get('/api/v1/vacancies/stats', () => HttpResponse.json(emptyStats)),
     );
 
     const { container } = renderApp(['/searches']);
@@ -97,6 +122,11 @@ describe('admin navigation', () => {
 
     await userEvent.click(screen.getByRole('link', { name: 'Вакансии' }));
     expect(await screen.findByText('Каталог вакансий пуст')).toBeInTheDocument();
+    expect(container.querySelector('header > div')).toBe(headerContainer);
+    expect(screen.getByRole('main')).toHaveClass('mx-auto', 'w-full', 'max-w-[1920px]');
+
+    await userEvent.click(screen.getByRole('link', { name: 'Статусы' }));
+    expect(await screen.findByRole('heading', { name: 'Статусы' })).toBeInTheDocument();
     expect(container.querySelector('header > div')).toBe(headerContainer);
     expect(screen.getByRole('main')).toHaveClass('mx-auto', 'w-full', 'max-w-[1920px]');
   });

@@ -48,6 +48,13 @@ export function App() {
                 Вакансии
               </Link>
               <Link
+                to="/statuses"
+                inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
+                activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}
+              >
+                Статусы
+              </Link>
+              <Link
                 to="/logs"
                 inactiveProps={{ className: `${navLinkClass} text-muted-foreground hover:text-foreground` }}
                 activeProps={{ className: `${navLinkClass} bg-muted font-medium text-foreground` }}

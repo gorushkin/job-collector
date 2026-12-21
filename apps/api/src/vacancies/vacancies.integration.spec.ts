@@ -12,6 +12,7 @@ import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies } from '../db/schema.js';
 import { vacancyPageResponseSchema } from './vacancy.openapi.js';
+import { vacancyStatsResponseSchema } from './vacancy-stats.openapi.js';
 import { VacanciesController } from './vacancies.controller.js';
 import { VacanciesService } from './vacancies.service.js';
 
@@ -350,5 +351,182 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
   it('requires the API key for the catalog route', async () => {
     await request(server).get('/api/v1/vacancies').expect(401);
     await request(server).get('/api/v1/vacancies').set('Authorization', 'Bearer wrong').expect(401);
+  });
+
+  it('returns zero stats for an empty catalog and ignores query parameters', async () => {
+    const response = await api().get('/api/v1/vacancies/stats?window=7d').expect(200);
+
+    expect(vacancyStatsResponseSchema.safeParse(response.body).success).toBe(true);
+    expect(response.body.windows.map((window: { window: string }) => window.window)).toEqual([
+      '1h',
+      '6h',
+      '24h',
+    ]);
+    for (const window of response.body.windows as Array<{
+      added: unknown;
+      updated: unknown;
+    }>) {
+      expect(window.added).toEqual({ total: 0, remote: 0, nonRemote: 0 });
+      expect(window.updated).toEqual({ total: 0, remote: 0, nonRemote: 0 });
+    }
+    expect(new Date(response.body.generatedAt).toISOString()).toBe(response.body.generatedAt);
+  });
+
+  it('counts added and updated vacancies in rolling windows and ignores new ones in updated', async () => {
+    const now = Date.now();
+    const ago = (minutes: number) => new Date(now - minutes * 60_000);
+
+    await db.insert(vacancies).values([
+      values({
+        title: 'Added 30m remote',
+        createdAt: ago(30),
+        updatedAt: ago(30),
+        workFormats: ['REMOTE'],
+      }),
+      values({
+        title: 'Added 2h hybrid',
+        createdAt: ago(120),
+        updatedAt: ago(120),
+        workFormats: ['HYBRID'],
+      }),
+      values({
+        title: 'Updated 30m old remote',
+        createdAt: ago(3 * 24 * 60),
+        updatedAt: ago(30),
+        workFormats: ['ON_SITE', 'REMOTE'],
+      }),
+      values({
+        title: 'Updated 2h old without format',
+        createdAt: ago(3 * 24 * 60),
+        updatedAt: ago(120),
+        workFormats: null,
+      }),
+      values({
+        title: 'Old and outdated',
+        createdAt: ago(3 * 24 * 60),
+        updatedAt: ago(3 * 24 * 60),
+        workFormats: ['REMOTE'],
+      }),
+      values({
+        title: 'Added 30m and updated 10m',
+        createdAt: ago(30),
+        updatedAt: ago(10),
+        workFormats: ['FIELD_WORK'],
+      }),
+      values({
+        title: 'Added 20h with empty format',
+        createdAt: ago(20 * 60),
+        updatedAt: ago(20 * 60),
+        workFormats: [],
+      }),
+    ]);
+
+    const response = await api().get('/api/v1/vacancies/stats').expect(200);
+    expect(vacancyStatsResponseSchema.safeParse(response.body).success).toBe(true);
+
+    const windows = Object.fromEntries(
+      (response.body.windows as Array<{ window: string }>).map((window) => [
+        window.window,
+        window,
+      ]),
+    );
+    expect(windows['1h']).toEqual({
+      window: '1h',
+      added: { total: 2, remote: 1, nonRemote: 1 },
+      updated: { total: 1, remote: 1, nonRemote: 0 },
+    });
+    expect(windows['6h']).toEqual({
+      window: '6h',
+      added: { total: 3, remote: 1, nonRemote: 2 },
+      updated: { total: 2, remote: 1, nonRemote: 1 },
+    });
+    expect(windows['24h']).toEqual({
+      window: '24h',
+      added: { total: 4, remote: 1, nonRemote: 3 },
+      updated: { total: 2, remote: 1, nonRemote: 1 },
+    });
+  });
+
+  it('splits added vacancies by remote and nonRemote formats', async () => {
+    const now = Date.now();
+    const createdAt = new Date(now - 30 * 60_000);
+    await db.insert(vacancies).values([
+      values({ title: 'Remote', createdAt, updatedAt: createdAt, workFormats: ['REMOTE'] }),
+      values({
+        title: 'Remote with hybrid',
+        createdAt,
+        updatedAt: createdAt,
+        workFormats: ['HYBRID', 'REMOTE'],
+      }),
+      values({ title: 'Hybrid', createdAt, updatedAt: createdAt, workFormats: ['HYBRID'] }),
+      values({ title: 'On site', createdAt, updatedAt: createdAt, workFormats: ['ON_SITE'] }),
+      values({ title: 'Field work', createdAt, updatedAt: createdAt, workFormats: ['FIELD_WORK'] }),
+      values({
+        title: 'Unknown code',
+        createdAt,
+        updatedAt: createdAt,
+        workFormats: ['NEW_FORMAT'],
+      }),
+      values({ title: 'Null format', createdAt, updatedAt: createdAt, workFormats: null }),
+      values({ title: 'Empty format', createdAt, updatedAt: createdAt, workFormats: [] }),
+    ]);
+
+    const response = await api().get('/api/v1/vacancies/stats').expect(200);
+    expect(vacancyStatsResponseSchema.safeParse(response.body).success).toBe(true);
+    for (const window of response.body.windows as Array<{
+      added: { total: number; remote: number; nonRemote: number };
+      updated: { total: number; remote: number; nonRemote: number };
+    }>) {
+      expect(window.added).toEqual({ total: 8, remote: 2, nonRemote: 6 });
+      expect(window.updated).toEqual({ total: 0, remote: 0, nonRemote: 0 });
+    }
+  });
+
+  it('counts repeated updates once, ignores rediscovery without a card change and includes future dates', async () => {
+    const now = Date.now();
+    const ago = (minutes: number) => new Date(now - minutes * 60_000);
+    const multi = values({
+      title: 'Updated twice',
+      createdAt: ago(3 * 24 * 60),
+      updatedAt: ago(30),
+      workFormats: ['REMOTE'],
+    });
+    const rediscovered = values({
+      title: 'Rediscovered only',
+      createdAt: ago(3 * 24 * 60),
+      updatedAt: ago(3 * 24 * 60),
+      workFormats: ['REMOTE'],
+    });
+    const future = values({
+      title: 'Future vacancy',
+      createdAt: new Date(now + 10 * 60_000),
+      updatedAt: new Date(now + 10 * 60_000),
+      workFormats: ['REMOTE'],
+    });
+    await db.insert(vacancies).values([multi, rediscovered, future]);
+
+    await db.update(vacancies)
+      .set({ updatedAt: ago(10) })
+      .where(eq(vacancies.externalId, multi.externalId));
+    await db.update(vacancies)
+      .set({ lastSeenAt: new Date(now) })
+      .where(eq(vacancies.externalId, rediscovered.externalId));
+
+    const response = await api().get('/api/v1/vacancies/stats').expect(200);
+    const oneHour = response.body.windows.find(
+      (window: { window: string }) => window.window === '1h',
+    );
+    expect(oneHour).toEqual({
+      window: '1h',
+      added: { total: 1, remote: 1, nonRemote: 0 },
+      updated: { total: 1, remote: 1, nonRemote: 0 },
+    });
+  });
+
+  it('requires the API key for the stats route', async () => {
+    await request(server).get('/api/v1/vacancies/stats').expect(401);
+    await request(server).get('/api/v1/vacancies/stats')
+      .set('Authorization', 'Bearer wrong')
+      .expect(401);
   });
 });

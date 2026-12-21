@@ -6,6 +6,7 @@ import {
   invalidCatalogQueryErrorOpenApiSchema,
   vacancyPageResponseOpenApiSchema,
 } from './vacancy.openapi.js';
+import { vacancyStatsResponseOpenApiSchema } from './vacancy-stats.openapi.js';
 import { parseCatalogQuery } from './vacancy.validation.js';
 import { VacanciesService } from './vacancies.service.js';
 import { ApiKeyProtected } from '../auth/api-key.openapi.js';
@@ -34,5 +35,12 @@ export class VacanciesController {
   @ApiResponse({ status: 400, schema: invalidCatalogQueryErrorOpenApiSchema })
   list(@Query() query: unknown) {
     return this.vacancies.list(parseCatalogQuery(query));
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: 'Получить статистику вакансий по окнам' })
+  @ApiResponse({ status: 200, schema: vacancyStatsResponseOpenApiSchema })
+  stats() {
+    return this.vacancies.stats();
   }
 }

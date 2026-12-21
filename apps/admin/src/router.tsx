@@ -6,6 +6,7 @@ import { parseSearchParams, stringifySearchParams } from './lib/searchParams';
 import { SearchPage } from './search/SearchPage';
 import { validateSearchPage } from './search/pageSearch';
 import { SearchesPage } from './searches/SearchesPage';
+import { StatsPage } from './stats/StatsPage';
 import { VacanciesPage } from './vacancies/VacanciesPage';
 import { validateVacanciesSearch } from './vacancies/pageSearch';
 
@@ -38,6 +39,12 @@ const logsRoute = createRoute({
   component: ActivityLogPage,
 });
 
+const statusesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/statuses',
+  component: StatsPage,
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/search',
@@ -50,6 +57,7 @@ export const routeTree = rootRoute.addChildren([
   searchesRoute,
   vacanciesRoute,
   logsRoute,
+  statusesRoute,
   searchRoute,
 ]);
 

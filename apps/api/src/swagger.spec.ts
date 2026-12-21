@@ -133,6 +133,7 @@ describe('OpenAPI operations', () => {
     const runStart = body.paths['/api/v1/searches/{id}/runs'];
     const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
     const catalog = body.paths['/api/v1/vacancies'];
+    const stats = body.paths['/api/v1/vacancies/stats'];
     const diagnostics = body.paths['/api/v1/hh-connector/diagnostics'];
     const interactiveSearch = body.paths['/api/v1/search'];
     const logs = body.paths['/api/v1/logs'];
@@ -146,12 +147,14 @@ describe('OpenAPI operations', () => {
       '/api/v1/searches/{id}/runs',
       '/api/v1/searches/{id}/runs/{runId}',
       '/api/v1/vacancies',
+      '/api/v1/vacancies/stats',
     ]);
     expect(Object.keys(collection).sort()).toEqual(['get', 'post']);
     expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'patch']);
     expect(Object.keys(runStart)).toEqual(['post']);
     expect(Object.keys(runItem)).toEqual(['get']);
     expect(Object.keys(catalog)).toEqual(['get']);
+    expect(Object.keys(stats)).toEqual(['get']);
     expect(Object.keys(diagnostics)).toEqual(['get']);
     expect(Object.keys(interactiveSearch)).toEqual(['post']);
     expect(Object.keys(logs)).toEqual(['get']);
@@ -163,6 +166,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '401', '404', '409']);
     expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '401', '404']);
     expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400', '401']);
+    expect(Object.keys(stats.get.responses).sort()).toEqual(['200', '401']);
     expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '401', '502']);
     expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '401', '502']);
     expect(Object.keys(logs.get.responses).sort()).toEqual(['200', '401']);
@@ -250,6 +254,27 @@ describe('OpenAPI operations', () => {
     expect(catalog.get.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_CATALOG_QUERY',
     ]);
+    expect(stats.get.parameters ?? []).toEqual([]);
+    const statsResponse = stats.get.responses['200'].content['application/json'].schema;
+    expect(statsResponse.required).toEqual(['generatedAt', 'windows']);
+    expect(statsResponse.properties.generatedAt.format).toBe('date-time');
+    expect(statsResponse.properties.windows.type).toBe('array');
+    expect(statsResponse.properties.windows.minItems).toBe(3);
+    expect(statsResponse.properties.windows.maxItems).toBe(3);
+    const statsWindow = statsResponse.properties.windows.items;
+    expect(statsWindow.required).toEqual(['window', 'added', 'updated']);
+    expect(statsWindow.properties.window.enum).toEqual(['1h', '6h', '24h']);
+    for (const bucket of ['added', 'updated']) {
+      expect(statsWindow.properties[bucket].required).toEqual(['total', 'remote', 'nonRemote']);
+      for (const field of ['total', 'remote', 'nonRemote']) {
+        expect(statsWindow.properties[bucket].properties[field]).toMatchObject({
+          type: 'integer',
+          minimum: 0,
+        });
+      }
+    }
+    expect(stats.get.responses['401'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['UNAUTHORIZED']);
     const diagnosticsSnapshot = diagnostics.get.responses['200'].content['application/json'].schema;
     expect(diagnosticsSnapshot.required).toEqual(['startedAt', 'summary', 'history']);
     expect(diagnosticsSnapshot.properties.summary.type).toBe('array');
