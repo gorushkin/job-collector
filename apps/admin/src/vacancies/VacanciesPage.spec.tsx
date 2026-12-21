@@ -144,6 +144,45 @@ describe('vacancy catalog page', () => {
     expect(screen.queryByText(formatVacancyDate(exampleVacancy.lastSeenAt, now)!))
       .not.toBeInTheDocument();
     expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Все остальные' })).toBeInTheDocument();
+  });
+
+  it('shows catalog sections by publication date without changing the request', async () => {
+    const items = [
+      vacancy({
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'Last hour',
+        publishedAt: iso(2026, 11, 20, 11, 30),
+      }),
+      vacancy({
+        id: '22222222-2222-4222-8222-222222222222',
+        externalId: 'external-2',
+        title: 'Today',
+        publishedAt: iso(2026, 11, 20, 9, 0),
+      }),
+      vacancy({
+        id: '33333333-3333-4333-8333-333333333333',
+        externalId: 'external-3',
+        title: 'Other',
+        publishedAt: iso(2026, 11, 19, 23, 0),
+      }),
+    ];
+    const requestedPages: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      requestedPages.push(new URL(request.url).searchParams.get('page'));
+      return HttpResponse.json(pageResponse({ items, total: items.length }));
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Last hour' })).toBeInTheDocument();
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+      'Все остальные',
+    ]);
+    expect(requestedPages).toEqual(['1']);
+    expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
   });
 
   it('shows absence markers for nullable vacancy fields', async () => {

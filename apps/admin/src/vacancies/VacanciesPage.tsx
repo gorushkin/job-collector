@@ -97,7 +97,7 @@ export function VacanciesPage() {
     } else {
       content = (
         <>
-          <VacancyTable items={items} />
+          <VacancyTable items={items} showSections />
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">Всего вакансий: {total}</p>

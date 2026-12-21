@@ -276,3 +276,187 @@ describe('VacancyTable', () => {
     expect(screen.getAllByRole('link', { name: 'Frontend developer' })).toHaveLength(1);
   });
 });
+
+describe('VacancyTable sections', () => {
+  const HOUR_MS = 60 * MINUTE_MS;
+
+  function sectionVacancy(
+    title: string,
+    publishedAt: string | null,
+    overrides: Partial<Vacancy> = {},
+  ): Vacancy {
+    return vacancy({
+      id: `id-${title}`,
+      externalId: `external-${title}`,
+      title,
+      publishedAt,
+      ...overrides,
+    });
+  }
+
+  function linksInSection(label: string): Array<string | null> {
+    const header = screen.getByRole('rowheader', { name: label });
+    const body = header.closest('tbody');
+    if (!(body instanceof HTMLElement)) {
+      throw new Error(`tbody not found for section ${label}`);
+    }
+    return within(body).getAllByRole('link').map((link) => link.textContent);
+  }
+
+  it('renders non-empty sections in order and keeps one table with eleven columns', () => {
+    const items = [
+      sectionVacancy('Last hour', ago(30 * MINUTE_MS), { status: 'c5min' }),
+      sectionVacancy('Today', iso(2026, 11, 20, 9, 0)),
+      sectionVacancy('Yesterday', iso(2026, 11, 19, 23, 0)),
+      sectionVacancy('Undated', null),
+    ];
+
+    render(<VacancyTable items={items} now={now} showSections />);
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+      'Все остальные',
+    ]);
+    expect(linksInSection('За последний час')).toEqual(['Last hour']);
+    expect(linksInSection('За сегодня')).toEqual(['Today']);
+    expect(linksInSection('Все остальные')).toEqual(['Yesterday', 'Undated']);
+
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(11);
+    const sectionHeader = screen.getByRole('rowheader', { name: 'За последний час' });
+    expect(sectionHeader).toHaveAttribute('colspan', '11');
+    expect(rowFor('Last hour')).toHaveAttribute('data-vacancy-tone', 'new-strong');
+    expect(within(rowFor('Last hour')).getAllByRole('cell')).toHaveLength(11);
+  });
+
+  it('applies the 60-minute boundary and puts future dates into the last hour', () => {
+    const items = [
+      sectionVacancy('Future', ago(-5 * MINUTE_MS)),
+      sectionVacancy('Just under an hour', ago(HOUR_MS - 1)),
+      sectionVacancy('Exactly an hour', ago(HOUR_MS)),
+    ];
+
+    render(<VacancyTable items={items} now={now} showSections />);
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+    ]);
+    expect(linksInSection('За последний час')).toEqual(['Future', 'Just under an hour']);
+    expect(linksInSection('За сегодня')).toEqual(['Exactly an hour']);
+  });
+
+  it('hides empty sections', () => {
+    render(
+      <VacancyTable
+        items={[sectionVacancy('Today only', iso(2026, 11, 20, 9, 0))]}
+        now={now}
+        showSections
+      />,
+    );
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За сегодня',
+    ]);
+    expect(screen.queryByRole('rowheader', { name: 'За последний час' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'Все остальные' })).not.toBeInTheDocument();
+  });
+
+  it('keeps API order and repeats a header when sections alternate', () => {
+    const items = [
+      sectionVacancy('First', ago(30 * MINUTE_MS)),
+      sectionVacancy('Second', iso(2026, 11, 20, 9, 0)),
+      sectionVacancy('Third', ago(10 * MINUTE_MS)),
+    ];
+
+    render(<VacancyTable items={items} now={now} showSections />);
+
+    expect(
+      within(screen.getByRole('table')).getAllByRole('link').map((link) => link.textContent),
+    ).toEqual(['First', 'Second', 'Third']);
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+      'За последний час',
+    ]);
+  });
+
+  it('starts a section on a page that continues the same section', () => {
+    const items = [
+      sectionVacancy('Later today', iso(2026, 11, 20, 9, 30)),
+      sectionVacancy('Earlier today', iso(2026, 11, 20, 8, 0)),
+    ];
+
+    render(<VacancyTable items={items} now={now} showSections />);
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За сегодня',
+    ]);
+    expect(linksInSection('За сегодня')).toEqual(['Later today', 'Earlier today']);
+  });
+
+  it('groups only by publishedAt and ignores other dates and status', () => {
+    const publishedAt = iso(2026, 11, 20, 9, 0);
+    const items = [
+      sectionVacancy('Older other dates', publishedAt, {
+        sourceCreatedAt: null,
+        lastChangedAt: null,
+        createdAt: iso(2026, 11, 1, 0, 0),
+        status: 'old',
+      }),
+      sectionVacancy('Fresh other dates', publishedAt, {
+        sourceCreatedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: ago(MINUTE_MS),
+        createdAt: ago(MINUTE_MS),
+        status: 'c5min',
+      }),
+    ];
+
+    render(<VacancyTable items={items} now={now} showSections />);
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За сегодня',
+    ]);
+    expect(linksInSection('За сегодня')).toEqual(['Older other dates', 'Fresh other dates']);
+  });
+
+  it('spans section headers on mobile without changing the compact rows', () => {
+    render(
+      <VacancyTable
+        items={[sectionVacancy('Fresh', ago(30 * MINUTE_MS))]}
+        now={now}
+        showSections
+      />,
+    );
+
+    const header = screen.getByRole('rowheader', { name: 'За последний час' });
+    expect(header).toHaveClass(
+      'max-lg:basis-full',
+      'max-lg:min-w-0',
+      'max-lg:whitespace-normal',
+      'max-lg:px-1.5',
+    );
+    expect(header).not.toHaveClass('hidden');
+    expect(header.closest('tr')).toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
+    expect(screen.getByRole('table')).toHaveClass('max-lg:block');
+    expect(rowFor('Fresh')).toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
+  });
+
+  it('does not render sections unless enabled', () => {
+    render(
+      <VacancyTable
+        items={[
+          sectionVacancy('Fresh', ago(30 * MINUTE_MS)),
+          sectionVacancy('Old', iso(2026, 11, 19, 10, 0)),
+        ]}
+        now={now}
+      />,
+    );
+
+    expect(screen.queryByRole('rowheader')).not.toBeInTheDocument();
+    expect(screen.queryByText('За последний час')).not.toBeInTheDocument();
+    expect(screen.queryByText('Все остальные')).not.toBeInTheDocument();
+    expect(screen.getByRole('table').querySelectorAll('tbody')).toHaveLength(1);
+  });
+});

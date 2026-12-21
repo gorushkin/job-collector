@@ -359,4 +359,41 @@ describe('interactive search page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(detailRequests).toBe(0);
   });
+
+  it('renders connector order without date sections on any width', async () => {
+    server.use(http.post('/api/v1/search', () => HttpResponse.json(searchResult({
+      items: [
+        vacancy({ title: 'Old first', publishedAt: iso(2026, 11, 19, 23, 0) }),
+        vacancy({
+          id: '22222222-2222-4222-8222-222222222222',
+          externalId: 'external-2',
+          title: 'Last hour second',
+          publishedAt: iso(2026, 11, 20, 11, 45),
+        }),
+        vacancy({
+          id: '33333333-3333-4333-8333-333333333333',
+          externalId: 'external-3',
+          title: 'Today third',
+          publishedAt: iso(2026, 11, 20, 9, 0),
+        }),
+      ],
+    }))));
+
+    renderApp(['/search?text=React']);
+    expect(await screen.findByRole('link', { name: 'Old first' })).toBeInTheDocument();
+
+    expect(screen.queryByRole('rowheader')).not.toBeInTheDocument();
+    for (const label of ['За последний час', 'За сегодня', 'Все остальные']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Old first',
+      'Last hour second',
+      'Today third',
+    ]);
+    expect(table).toHaveClass('max-lg:block');
+    expect(screen.getByRole('link', { name: 'Old first' }).closest('tr'))
+      .toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
+  });
 });

@@ -8,20 +8,111 @@ import {
 } from '@/components/ui/table';
 import type { Vacancy } from './api';
 import { formatVacancyDate, formatVacancyElapsed } from './date';
+import {
+  getVacancySection,
+  VACANCY_SECTION_LABELS,
+  type VacancySection,
+} from './sections';
 import { getVacancyRowTone } from './status';
 import { getVacancyWorkFormat } from './workFormats';
 
 interface VacancyTableProps {
   items: Vacancy[];
   now?: Date;
+  showSections?: boolean;
 }
 
 const hiddenOnMobile = 'hidden lg:table-cell';
 const titleMobileLayout = 'max-lg:order-first max-lg:basis-full max-lg:min-w-0';
 const compactMobileLayout = 'max-lg:flex-1 max-lg:basis-0 max-lg:min-w-0';
+const COLUMN_COUNT = 11;
 
-export function VacancyTable({ items, now }: VacancyTableProps) {
+interface VacancySectionRun {
+  section: VacancySection;
+  items: Vacancy[];
+}
+
+function buildSectionRuns(items: Vacancy[], now: Date): VacancySectionRun[] {
+  const runs: VacancySectionRun[] = [];
+  for (const vacancy of items) {
+    const section = getVacancySection(vacancy.publishedAt, now);
+    const current = runs[runs.length - 1];
+    if (current?.section === section) {
+      current.items.push(vacancy);
+    } else {
+      runs.push({ section, items: [vacancy] });
+    }
+  }
+  return runs;
+}
+
+export function VacancyTable({ items, now, showSections = false }: VacancyTableProps) {
   const currentTime = now ?? new Date();
+
+  function renderRow(vacancy: Vacancy) {
+    const tone = getVacancyRowTone(vacancy.status);
+    return (
+      <TableRow
+        key={vacancy.id}
+        role="row"
+        className="max-lg:flex max-lg:flex-wrap"
+        data-vacancy-tone={tone ?? undefined}
+      >
+        <TableCell
+          role="cell"
+          className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
+        >
+          {formatVacancyDate(vacancy.publishedAt, currentTime) ?? '—'}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {vacancy.novelty ?? ''}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {formatVacancyElapsed(vacancy.status, vacancy, currentTime) ?? '—'}
+        </TableCell>
+        <TableCell
+          role="cell"
+          className={`${titleMobileLayout} font-medium max-lg:whitespace-normal max-lg:break-words max-lg:px-1.5`}
+        >
+          <a
+            href={vacancy.externalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline-offset-4 hover:underline"
+          >
+            {vacancy.title ?? 'Без названия'}
+          </a>
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {vacancy.employerName ?? '—'}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {vacancy.location ?? '—'}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {getVacancyWorkFormat(vacancy.workFormats) ?? '—'}
+        </TableCell>
+        <TableCell
+          role="cell"
+          className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
+        >
+          {vacancy.responsesCount ?? '—'}
+        </TableCell>
+        <TableCell
+          role="cell"
+          className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
+        >
+          {vacancy.totalResponsesCount ?? '—'}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {formatVacancyDate(vacancy.sourceCreatedAt, currentTime) ?? '—'}
+        </TableCell>
+        <TableCell role="cell" className={hiddenOnMobile}>
+          {formatVacancyDate(vacancy.lastChangedAt, currentTime) ?? '—'}
+        </TableCell>
+      </TableRow>
+    );
+  }
 
   return (
     <div className="overflow-x-auto rounded-xl border bg-background">
@@ -75,72 +166,35 @@ export function VacancyTable({ items, now }: VacancyTableProps) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody role="rowgroup" className="max-lg:block">
-          {items.map((vacancy) => {
-            const tone = getVacancyRowTone(vacancy.status);
-            return (
+        {showSections ? (
+          buildSectionRuns(items, currentTime).map((run, index) => (
+            <TableBody
+              key={`${run.section}-${index}`}
+              role="rowgroup"
+              className="max-lg:block"
+            >
               <TableRow
-                key={vacancy.id}
                 role="row"
-                className="max-lg:flex max-lg:flex-wrap"
-                data-vacancy-tone={tone ?? undefined}
+                className="max-lg:flex max-lg:flex-wrap hover:bg-transparent"
+                data-vacancy-section={run.section}
               >
-                <TableCell
-                  role="cell"
-                  className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
+                <TableHead
+                  role="rowheader"
+                  scope="rowgroup"
+                  colSpan={COLUMN_COUNT}
+                  className="h-auto bg-muted/40 px-2 py-2 text-sm font-medium text-muted-foreground max-lg:basis-full max-lg:min-w-0 max-lg:whitespace-normal max-lg:px-1.5"
                 >
-                  {formatVacancyDate(vacancy.publishedAt, currentTime) ?? '—'}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {vacancy.novelty ?? ''}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {formatVacancyElapsed(vacancy.status, vacancy, currentTime) ?? '—'}
-                </TableCell>
-                <TableCell
-                  role="cell"
-                  className={`${titleMobileLayout} font-medium max-lg:whitespace-normal max-lg:break-words max-lg:px-1.5`}
-                >
-                  <a
-                    href={vacancy.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline-offset-4 hover:underline"
-                  >
-                    {vacancy.title ?? 'Без названия'}
-                  </a>
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {vacancy.employerName ?? '—'}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {vacancy.location ?? '—'}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {getVacancyWorkFormat(vacancy.workFormats) ?? '—'}
-                </TableCell>
-                <TableCell
-                  role="cell"
-                  className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
-                >
-                  {vacancy.responsesCount ?? '—'}
-                </TableCell>
-                <TableCell
-                  role="cell"
-                  className={`${compactMobileLayout} max-lg:px-1.5 max-lg:text-xs`}
-                >
-                  {vacancy.totalResponsesCount ?? '—'}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {formatVacancyDate(vacancy.sourceCreatedAt, currentTime) ?? '—'}
-                </TableCell>
-                <TableCell role="cell" className={hiddenOnMobile}>
-                  {formatVacancyDate(vacancy.lastChangedAt, currentTime) ?? '—'}
-                </TableCell>
+                  {VACANCY_SECTION_LABELS[run.section]}
+                </TableHead>
               </TableRow>
-            );
-          })}
-        </TableBody>
+              {run.items.map(renderRow)}
+            </TableBody>
+          ))
+        ) : (
+          <TableBody role="rowgroup" className="max-lg:block">
+            {items.map(renderRow)}
+          </TableBody>
+        )}
       </Table>
     </div>
   );
