@@ -6,6 +6,8 @@ import { ApiError } from '../api/http';
 import { listVacancies, VACANCIES_PAGE_SIZE } from './api';
 import { VacancyTable } from './VacancyTable';
 
+export const VACANCIES_POLL_INTERVAL_MS = 60_000;
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 400) {
@@ -14,6 +16,13 @@ function getErrorMessage(error: unknown): string {
     return `Ошибка API (${error.status}). Попробуйте ещё раз.`;
   }
   return 'Не удалось связаться с API. Проверьте подключение и попробуйте ещё раз.';
+}
+
+function formatRefreshTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
 }
 
 type PageItem = { type: 'page'; page: number } | { type: 'gap'; key: string };
@@ -38,10 +47,21 @@ function paginationItems(current: number, totalPages: number): PageItem[] {
 export function VacanciesPage() {
   const { page } = useSearch({ from: '/vacancies' });
   const navigate = useNavigate({ from: '/vacancies' });
+  const isFirstPage = page === 1;
   const catalogQuery = useQuery({
     queryKey: ['vacancies', page],
     queryFn: () => listVacancies({ page, limit: VACANCIES_PAGE_SIZE }),
+    refetchInterval: isFirstPage ? VACANCIES_POLL_INTERVAL_MS : false,
   });
+  const lastUpdatedAt = catalogQuery.dataUpdatedAt;
+  const hasLastUpdate = lastUpdatedAt > 0;
+  const statusLabel = catalogQuery.isError
+    ? hasLastUpdate
+      ? `Ошибка · обновлено ${formatRefreshTime(lastUpdatedAt)}`
+      : 'Ошибка'
+    : hasLastUpdate
+      ? `Обновлено: ${formatRefreshTime(lastUpdatedAt)}`
+      : 'Загрузка…';
 
   function goToPage(nextPage: number) {
     void navigate({ search: { page: nextPage } });
@@ -57,7 +77,7 @@ export function VacanciesPage() {
         Загрузка вакансий…
       </div>
     );
-  } else if (catalogQuery.isError) {
+  } else if (catalogQuery.data === undefined) {
     content = (
       <Alert variant="destructive" role="alert">
         <AlertTitle>Не удалось загрузить вакансии</AlertTitle>
@@ -153,6 +173,16 @@ export function VacanciesPage() {
           Общий каталог собранных вакансий. Новые сверху.
         </p>
       </div>
+      {isFirstPage ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={catalogQuery.isFetching}
+          onClick={() => void catalogQuery.refetch()}
+        >
+          {statusLabel}
+        </Button>
+      ) : null}
       {content}
     </>
   );

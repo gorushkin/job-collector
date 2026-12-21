@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
 import { renderApp } from '../test/renderApp';
+import { VACANCIES_POLL_INTERVAL_MS } from './VacanciesPage';
 import {
   VACANCIES_PAGE_SIZE,
   type Vacancy,
@@ -69,6 +70,12 @@ function pageResponse(overrides: Partial<VacancyPage> = {}): VacancyPage {
     limit: VACANCIES_PAGE_SIZE,
     ...overrides,
   };
+}
+
+async function advancePoll(): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(VACANCIES_POLL_INTERVAL_MS);
+  });
 }
 
 const statusCases: Array<{
@@ -417,5 +424,207 @@ describe('vacancy catalog page', () => {
     expect(router.state.location.pathname).toBe('/vacancies');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(detailRequests).toBe(0);
+  });
+
+  it('refreshes the first page every minute through Collector API', async () => {
+    let attempts = 0;
+    let searchRequests = 0;
+    server.use(
+      http.get('/api/v1/vacancies', () => {
+        attempts += 1;
+        return HttpResponse.json(pageResponse({
+          items: [vacancy({
+            title: attempts === 1 ? 'First snapshot' : 'Second snapshot',
+          })],
+        }));
+      }),
+      http.post('/api/v1/search', () => {
+        searchRequests += 1;
+        return HttpResponse.json({ items: [], page: 1, hasNextPage: false });
+      }),
+    );
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'First snapshot' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeInTheDocument();
+    expect(attempts).toBe(1);
+
+    await advancePoll();
+
+    expect(await screen.findByRole('link', { name: 'Second snapshot' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:01' })).toBeInTheDocument();
+    expect(attempts).toBe(2);
+    expect(searchRequests).toBe(0);
+  });
+
+  it('does not poll pages after the first and resumes polling on return', async () => {
+    const requestedPages: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const requestedPage = new URL(request.url).searchParams.get('page');
+      requestedPages.push(requestedPage);
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Page ${requestedPage}` })],
+        total: 40,
+        page: Number(requestedPage),
+      }));
+    }));
+
+    renderApp(['/vacancies?page=2']);
+    expect(await screen.findByRole('link', { name: 'Page 2' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^(Обновлено|Ошибка|Загрузка)/ }),
+    ).not.toBeInTheDocument();
+    expect(requestedPages).toEqual(['2']);
+
+    await advancePoll();
+    expect(requestedPages).toEqual(['2']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByRole('link', { name: 'Page 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Обновлено: / })).toBeEnabled();
+    expect(requestedPages).toEqual(['2', '1']);
+
+    await advancePoll();
+    await waitFor(() => expect(requestedPages).toEqual(['2', '1', '1']));
+  });
+
+  it('polls the first page when page is absent or invalid in the URL', async () => {
+    const requestedPages: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const requestedPage = new URL(request.url).searchParams.get('page');
+      requestedPages.push(requestedPage);
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Page ${requestedPage}` })],
+        total: 40,
+        page: Number(requestedPage),
+      }));
+    }));
+
+    const missing = renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Page 1' })).toBeInTheDocument();
+    expect(requestedPages).toEqual(['1']);
+    await advancePoll();
+    await waitFor(() => expect(requestedPages).toEqual(['1', '1']));
+    missing.unmount();
+
+    const invalid = renderApp(['/vacancies?page=abc']);
+    expect(await screen.findByRole('link', { name: 'Page 1' })).toBeInTheDocument();
+    expect(requestedPages).toEqual(['1', '1', '1']);
+    await advancePoll();
+    await waitFor(() => expect(requestedPages).toEqual(['1', '1', '1', '1']));
+    invalid.unmount();
+  });
+
+  it('shows loading and success states in the status button', async () => {
+    server.use(http.get('/api/v1/vacancies', async () => {
+      await delay(50);
+      return HttpResponse.json(pageResponse());
+    }));
+
+    renderApp(['/vacancies']);
+    const loadingButton = await screen.findByRole('button', { name: 'Загрузка…' });
+    expect(loadingButton).toBeDisabled();
+
+    expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
+    const successButton = screen.getByRole('button', { name: 'Обновлено: 12:00' });
+    expect(successButton).toBeEnabled();
+    expect(successButton).toHaveTextContent('Обновлено: 12:00');
+  });
+
+  it('shows the initial error in the status button and recovers on manual click', async () => {
+    let attempts = 0;
+    server.use(http.get('/api/v1/vacancies', () => {
+      attempts += 1;
+      return attempts === 1
+        ? HttpResponse.json({}, { status: 503 })
+        : HttpResponse.json(pageResponse());
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByText('Не удалось загрузить вакансии')).toBeInTheDocument();
+    const errorButton = screen.getByRole('button', { name: 'Ошибка' });
+    expect(errorButton).toBeEnabled();
+
+    await userEvent.click(errorButton);
+    expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить вакансии')).not.toBeInTheDocument();
+    expect(attempts).toBe(2);
+  });
+
+  it('refreshes manually by the status button and disables it while fetching', async () => {
+    let attempts = 0;
+    const pending = { resolve: null as (() => void) | null };
+    server.use(http.get('/api/v1/vacancies', async () => {
+      attempts += 1;
+      if (attempts === 2) {
+        await new Promise<void>((resolve) => {
+          pending.resolve = resolve;
+        });
+      }
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({
+          title: attempts === 1 ? 'Before refresh' : 'After refresh',
+        })],
+      }));
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Before refresh' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Обновлено: 12:00' }));
+    await waitFor(() => expect(pending.resolve).not.toBeNull());
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeDisabled();
+    expect(attempts).toBe(2);
+
+    pending.resolve?.();
+    expect(await screen.findByRole('link', { name: 'After refresh' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeEnabled();
+    expect(attempts).toBe(2);
+  });
+
+  it('keeps the table and reports polling errors until recovery', async () => {
+    let attempts = 0;
+    server.use(http.get('/api/v1/vacancies', () => {
+      attempts += 1;
+      if (attempts === 2 || attempts === 4) {
+        return HttpResponse.json({}, { status: 503 });
+      }
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({
+          title: attempts === 1
+            ? 'Loaded vacancy'
+            : attempts === 3
+              ? 'Recovered vacancy'
+              : 'Manually recovered vacancy',
+        })],
+      }));
+    }));
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Loaded vacancy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:00' })).toBeInTheDocument();
+
+    await advancePoll();
+    expect(await screen.findByRole('button', { name: 'Ошибка · обновлено 12:00' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Loaded vacancy' })).toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить вакансии')).not.toBeInTheDocument();
+
+    await advancePoll();
+    expect(await screen.findByRole('link', { name: 'Recovered vacancy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:02' })).toBeInTheDocument();
+
+    await advancePoll();
+    expect(await screen.findByRole('button', { name: 'Ошибка · обновлено 12:02' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Recovered vacancy' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ошибка · обновлено 12:02' }));
+    expect(await screen.findByRole('link', { name: 'Manually recovered vacancy' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновлено: 12:03' })).toBeInTheDocument();
+    expect(attempts).toBe(5);
   });
 });
