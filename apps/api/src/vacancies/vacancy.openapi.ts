@@ -2,26 +2,10 @@ import { z } from 'zod';
 import type { SchemaObject } from '@nestjs/swagger';
 import { VACANCY_STATUSES } from './vacancy-status.js';
 import { VACANCY_NOVELTY_VALUES } from './vacancy-novelty.js';
+import { vacancyPublicFieldSchemas } from './vacancy-public.js';
 
 export const vacancyResponseSchema = z.strictObject({
-  id: z.uuid(),
-  source: z.string(),
-  externalId: z.string(),
-  title: z.string().nullable(),
-  externalUrl: z.string(),
-  employerName: z.string().nullable(),
-  salaryText: z.string().nullable(),
-  location: z.string().nullable(),
-  workFormats: z.array(z.string()).nullable(),
-  publishedAt: z.iso.datetime().nullable(),
-  sourceCreatedAt: z.iso.datetime().nullable(),
-  lastChangedAt: z.iso.datetime().nullable(),
-  responsesCount: z.number().int().nonnegative().nullable(),
-  totalResponsesCount: z.number().int().nonnegative().nullable(),
-  firstSeenAt: z.iso.datetime(),
-  lastSeenAt: z.iso.datetime(),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
+  ...vacancyPublicFieldSchemas,
   status: z.enum(VACANCY_STATUSES),
   novelty: z.enum(VACANCY_NOVELTY_VALUES).nullable(),
 });

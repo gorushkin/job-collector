@@ -9,8 +9,16 @@ export type VacancyUpsertTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
+export type VacancyChangeKind = 'discovered' | 'updated' | 'unchanged';
+
+export interface VacancyUpsertChange {
+  vacancy: Vacancy;
+  change: VacancyChangeKind;
+}
+
 export interface VacancyUpsertResult {
   items: Vacancy[];
+  changes: VacancyUpsertChange[];
   insertedCount: number;
   updatedCount: number;
   unchangedCount: number;
@@ -120,6 +128,7 @@ export async function upsertVacancyCards(
   now: Date,
 ): Promise<VacancyUpsertResult> {
   const items: Vacancy[] = [];
+  const changes: VacancyUpsertChange[] = [];
   let insertedCount = 0;
   let updatedCount = 0;
   let unchangedCount = 0;
@@ -141,6 +150,7 @@ export async function upsertVacancyCards(
 
       if (inserted) {
         items.push(inserted);
+        changes.push({ vacancy: inserted, change: 'discovered' });
         insertedCount += 1;
         continue;
       }
@@ -153,6 +163,7 @@ export async function upsertVacancyCards(
 
     const result = await updateVacancy(tx, vacancy, card, now);
     items.push(result.vacancy);
+    changes.push({ vacancy: result.vacancy, change: result.change });
     if (result.change === 'updated') {
       updatedCount += 1;
     } else {
@@ -160,5 +171,5 @@ export async function upsertVacancyCards(
     }
   }
 
-  return { items, insertedCount, updatedCount, unchangedCount };
+  return { items, changes, insertedCount, updatedCount, unchangedCount };
 }

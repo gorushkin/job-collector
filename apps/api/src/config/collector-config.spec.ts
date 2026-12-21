@@ -11,6 +11,7 @@ const validEnv = {
   HH_CONNECTOR_BASE_URL: 'https://connector.example.test/hh-connector/',
   HH_CONNECTOR_API_KEY: 'test-key',
   ADMIN_API_KEY: 'admin-test-key',
+  NATS_URL: 'nats://localhost:4222',
 };
 
 describe('collector configuration', () => {
@@ -19,6 +20,7 @@ describe('collector configuration', () => {
       hhConnectorBaseUrl: validEnv.HH_CONNECTOR_BASE_URL,
       hhConnectorApiKey: validEnv.HH_CONNECTOR_API_KEY,
       adminApiKey: validEnv.ADMIN_API_KEY,
+      natsUrl: validEnv.NATS_URL,
       maxPagesPerRun: DEFAULT_MAX_PAGES_PER_RUN,
       schedulerTickSeconds: DEFAULT_SCHEDULER_TICK_SECONDS,
       logMode: DEFAULT_LOG_MODE,
@@ -45,6 +47,11 @@ describe('collector configuration', () => {
     { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: '  ', ADMIN_API_KEY: 'admin-test-key' },
     { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: 'test-key' },
     { HH_CONNECTOR_BASE_URL: 'https://connector.example.test', HH_CONNECTOR_API_KEY: 'test-key', ADMIN_API_KEY: '  ' },
+    {
+      HH_CONNECTOR_BASE_URL: 'https://connector.example.test',
+      HH_CONNECTOR_API_KEY: 'test-key',
+      ADMIN_API_KEY: 'admin-test-key',
+    },
   ])('rejects missing connection settings: %j', (env) => {
     expect(() => readCollectorConfig(env)).toThrow();
   });
@@ -55,6 +62,26 @@ describe('collector configuration', () => {
   ])('rejects invalid connector URL: %s', (url) => {
     expect(() => readCollectorConfig({ ...validEnv, HH_CONNECTOR_BASE_URL: url })).toThrow();
   });
+
+  it('rejects a malformed NATS URL', () => {
+    expect(() => readCollectorConfig({ ...validEnv, NATS_URL: 'not-a-url' }))
+      .toThrow('NATS_URL must be a valid URL');
+  });
+
+  it.each([
+    'http://nats.example.test:4222',
+    'ws://nats.example.test:4222',
+  ])('rejects unsupported NATS URL scheme: %s', (url) => {
+    expect(() => readCollectorConfig({ ...validEnv, NATS_URL: url }))
+      .toThrow('NATS_URL must use nats or tls scheme');
+  });
+
+  it.each(['nats://localhost:4222', 'tls://nats.example.test:4222'])(
+    'accepts a NATS URL: %s',
+    (url) => {
+      expect(readCollectorConfig({ ...validEnv, NATS_URL: url }).natsUrl).toBe(url);
+    },
+  );
 
   it.each(['0', '-1', '1.5', 'abc', '9007199254740992'])(
     'rejects invalid page limit: %s',

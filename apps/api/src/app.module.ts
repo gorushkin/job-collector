@@ -12,6 +12,8 @@ import { HhConnectorDiagnosticsService } from './collection/hh-connector-diagnos
 import { RunsController } from './collection/runs.controller.js';
 import { CollectorConfigService } from './config/collector-config.service.js';
 import { DatabaseService } from './db/database.service.js';
+import { VacancyEventBroker } from './events/vacancy-event-broker.service.js';
+import { VacancyEventPublisher } from './events/vacancy-event-publisher.service.js';
 import { HealthController } from './health/health.controller.js';
 import { InteractiveSearchController } from './interactive-search/interactive-search.controller.js';
 import { InteractiveSearchService } from './interactive-search/interactive-search.service.js';
@@ -40,6 +42,8 @@ import { VacanciesService } from './vacancies/vacancies.service.js';
     HhConnectorDiagnosticsService,
     CollectionService,
     CollectionSchedulerService,
+    VacancyEventBroker,
+    VacancyEventPublisher,
     InteractiveSearchService,
     { provide: APP_GUARD, useClass: ApiKeyGuard },
     { provide: APP_FILTER, useClass: ActivityLogRejectionFilter },

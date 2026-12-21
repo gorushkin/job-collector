@@ -1,4 +1,5 @@
 import {
+  bigserial,
   boolean,
   check,
   index,
@@ -13,6 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { SearchFilters } from '../searches/search.validation.js';
+import type { VacancyEvent } from '../events/vacancy-event.js';
 
 export const searches = pgTable('searches', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -114,3 +116,22 @@ export const collectionRuns = pgTable('collection_runs', {
 ]);
 
 export type CollectionRun = typeof collectionRuns.$inferSelect;
+
+export const vacancyOutbox = pgTable('vacancy_outbox', {
+  sequence: bigserial('sequence', { mode: 'number' }).primaryKey(),
+  eventId: uuid('event_id').notNull(),
+  type: text('type').$type<VacancyEvent['type']>().notNull(),
+  vacancyId: uuid('vacancy_id')
+    .notNull()
+    .references(() => vacancies.id, { onDelete: 'cascade' }),
+  payload: jsonb('payload').$type<VacancyEvent>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('vacancy_outbox_event_id_unique').on(table.eventId),
+  check(
+    'vacancy_outbox_type_valid',
+    sql`${table.type} IN ('vacancy.discovered', 'vacancy.updated')`,
+  ),
+]);
+
+export type VacancyOutboxEntry = typeof vacancyOutbox.$inferSelect;

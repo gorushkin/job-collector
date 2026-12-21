@@ -17,5 +17,14 @@ services:
       timeout: 3s
       retries: 10
 
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data"]
+    ports:
+      - "127.0.0.1:${NATS_PORT:-4222}:4222"
+    volumes:
+      - nats_data:/data
+
 volumes:
   postgres_data:
+  nats_data:

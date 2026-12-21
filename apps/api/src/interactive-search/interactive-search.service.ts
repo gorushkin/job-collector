@@ -7,6 +7,7 @@ import {
 } from '../collection/hh-connector.client.js';
 import { DatabaseService } from '../db/database.service.js';
 import type { Vacancy } from '../db/schema.js';
+import { insertVacancyEventOutbox } from '../events/vacancy-event-outbox.js';
 import { getVacancyNovelty, type VacancyNovelty } from '../vacancies/vacancy-novelty.js';
 import { getVacancyStatus, type VacancyStatus } from '../vacancies/vacancy-status.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
@@ -72,6 +73,7 @@ export class InteractiveSearchService {
     const now = new Date();
     const items = await this.database.db.transaction(async (tx) => {
       const saved = await upsertVacancyCards(tx, cards, now);
+      await insertVacancyEventOutbox(tx, saved.changes, now);
       return saved.items.map((vacancy) => toSearchVacancy(vacancy, now));
     });
 

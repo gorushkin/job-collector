@@ -18,6 +18,16 @@ services:
       retries: 10
     restart: unless-stopped
 
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data"]
+    volumes:
+      - nats_data:/data
+    networks:
+      - database
+      - app
+    restart: unless-stopped
+
   job-collector:
     image: ${JOB_COLLECTOR_IMAGE:?Set JOB_COLLECTOR_IMAGE}
     environment:
@@ -25,6 +35,7 @@ services:
       HH_CONNECTOR_BASE_URL: ${HH_CONNECTOR_BASE_URL:?Set HH_CONNECTOR_BASE_URL}
       HH_CONNECTOR_API_KEY: ${HH_CONNECTOR_API_KEY:?Set HH_CONNECTOR_API_KEY}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
       COLLECTOR_MAX_PAGES_PER_RUN: ${COLLECTOR_MAX_PAGES_PER_RUN:-50}
       COLLECTOR_SCHEDULER_TICK_SECONDS: ${COLLECTOR_SCHEDULER_TICK_SECONDS:-60}
       COLLECTOR_LOG_MODE: ${COLLECTOR_LOG_MODE:-basic}
@@ -38,6 +49,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      nats:
+        condition: service_started
     restart: unless-stopped
 
   migrate:
@@ -54,6 +67,7 @@ services:
 
 volumes:
   postgres_data:
+  nats_data:
 
 networks:
   database:

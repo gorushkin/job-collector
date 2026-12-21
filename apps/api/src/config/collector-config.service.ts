@@ -11,6 +11,7 @@ export interface CollectorConfig {
   hhConnectorBaseUrl: string;
   hhConnectorApiKey: string;
   adminApiKey: string;
+  natsUrl: string;
   maxPagesPerRun: number;
   schedulerTickSeconds: number;
   logMode: LogMode;
@@ -39,6 +40,16 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
 
   const hhConnectorApiKey = readRequired(env, 'HH_CONNECTOR_API_KEY');
   const adminApiKey = readRequired(env, 'ADMIN_API_KEY');
+  const natsUrl = readRequired(env, 'NATS_URL');
+  let parsedNatsUrl: URL;
+  try {
+    parsedNatsUrl = new URL(natsUrl);
+  } catch {
+    throw new Error('NATS_URL must be a valid URL');
+  }
+  if (parsedNatsUrl.protocol !== 'nats:' && parsedNatsUrl.protocol !== 'tls:') {
+    throw new Error('NATS_URL must use nats or tls scheme');
+  }
 
   const rawMaxPages = env.COLLECTOR_MAX_PAGES_PER_RUN;
   const maxPagesPerRun = rawMaxPages === undefined || rawMaxPages.trim() === ''
@@ -78,6 +89,7 @@ export function readCollectorConfig(env: NodeJS.ProcessEnv = process.env): Colle
     hhConnectorBaseUrl,
     hhConnectorApiKey,
     adminApiKey,
+    natsUrl,
     maxPagesPerRun,
     schedulerTickSeconds,
     logMode,

@@ -140,6 +140,9 @@ run_compose "$env_next" "$new_api_image" up -d --wait postgres
 echo "Applying database migrations"
 run_compose "$env_next" "$new_api_image" --profile tools run --rm -T migrate < /dev/null
 
+echo "Ensuring NATS is running"
+run_compose "$env_next" "$new_api_image" up -d --wait nats
+
 rollback_needed=true
 
 echo "Starting $new_api_image"

@@ -12,6 +12,7 @@ import { HhConnectorDiagnosticsService } from './hh-connector-diagnostics.servic
 process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY = 'diagnostics-test-connector-key';
 process.env.ADMIN_API_KEY = 'diagnostics-test-admin-key';
+process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 

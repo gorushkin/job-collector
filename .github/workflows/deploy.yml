@@ -38,6 +38,7 @@ jobs:
       HH_CONNECTOR_BASE_URL: http://127.0.0.1:9
       HH_CONNECTOR_API_KEY: ci-connector-key
       ADMIN_API_KEY: ci-admin-key
+      NATS_URL: nats://127.0.0.1:4222
       COLLECTOR_MAX_PAGES_PER_RUN: '50'
     steps:
       - uses: actions/checkout@v4
@@ -52,12 +53,31 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build
         run: pnpm -r build
+      - name: Start NATS JetStream
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name nats -p 4222:4222 nats:2.10-alpine -js -sd /data
+          ready=false
+          for attempt in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/4222) >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            docker logs nats
+            exit 1
+          fi
       - name: Apply migrations for tests
         run: pnpm --filter api db:migrate
       - name: API unit tests
         run: pnpm --filter api test
       - name: API database tests
         run: pnpm --filter api test:db
+      - name: NATS stream tests
+        run: pnpm --filter api test:stream
       - name: Admin tests
         run: pnpm --filter admin test
       - uses: docker/setup-buildx-action@v3
@@ -100,6 +120,7 @@ jobs:
       APP_NAME: ${{ vars.APP_NAME }}
       APP_PORT: ${{ vars.APP_PORT }}
       APP_NETWORK: ${{ vars.APP_NETWORK }}
+      NATS_URL: ${{ vars.NATS_URL }}
       POSTGRES_USER: ${{ vars.POSTGRES_USER }}
       POSTGRES_DB: ${{ vars.POSTGRES_DB }}
       HH_CONNECTOR_BASE_URL: ${{ vars.HH_CONNECTOR_BASE_URL }}
@@ -122,7 +143,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for name in SSH_HOST SSH_USER SSH_KNOWN_HOSTS WORK_DIR APP_NAME APP_PORT APP_NETWORK POSTGRES_USER POSTGRES_DB HH_CONNECTOR_BASE_URL SSH_PRIVATE_KEY POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY GHCR_TOKEN; do
+          for name in SSH_HOST SSH_USER SSH_KNOWN_HOSTS WORK_DIR APP_NAME APP_PORT APP_NETWORK NATS_URL POSTGRES_USER POSTGRES_DB HH_CONNECTOR_BASE_URL SSH_PRIVATE_KEY POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY GHCR_TOKEN; do
             if [[ -z "${!name:-}" ]]; then
               echo "Missing deployment setting: $name" >&2
               exit 1
@@ -136,6 +157,7 @@ jobs:
           [[ "$APP_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
           [[ "$APP_PORT" =~ ^[0-9]+$ ]]
           (( APP_PORT >= 1 && APP_PORT <= 65535 ))
+          [[ "$NATS_URL" =~ ^(nats|tls):// ]]
           [[ "$HH_CONNECTOR_BASE_URL" =~ ^https?:// ]]
 
           if [[ -n "$COLLECTOR_MAX_PAGES_PER_RUN" ]]; then
@@ -154,7 +176,7 @@ jobs:
             [[ "$COLLECTOR_LOG_MAX_ENTRIES" =~ ^[1-9][0-9]*$ ]]
           fi
 
-          for name in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY HH_CONNECTOR_BASE_URL; do
+          for name in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY HH_CONNECTOR_BASE_URL NATS_URL; do
             value=${!name}
             if [[ "$value" == *$'\n'* || "$value" == *"'"* ]]; then
               echo "Deployment setting contains an unsupported character: $name" >&2
@@ -197,6 +219,7 @@ jobs:
             printf "DATABASE_URL='%s'\n" "$database_url"
             printf "APP_PORT='%s'\n" "$APP_PORT"
             printf "APP_NETWORK='%s'\n" "$APP_NETWORK"
+            printf "NATS_URL='%s'\n" "$NATS_URL"
             printf "HH_CONNECTOR_BASE_URL='%s'\n" "$HH_CONNECTOR_BASE_URL"
             printf "HH_CONNECTOR_API_KEY='%s'\n" "$HH_CONNECTOR_API_KEY"
             printf "ADMIN_API_KEY='%s'\n" "$ADMIN_API_KEY"

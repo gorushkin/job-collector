@@ -45,6 +45,7 @@ const config: CollectorConfig = {
   hhConnectorBaseUrl: 'http://127.0.0.1:9',
   hhConnectorApiKey: 'activity-log-test-connector-key',
   adminApiKey: ADMIN_API_KEY,
+  natsUrl: 'nats://127.0.0.1:4222',
   maxPagesPerRun: 5,
   schedulerTickSeconds: 3600,
   logMode: 'basic',

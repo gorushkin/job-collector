@@ -16,6 +16,7 @@ process.env.HH_CONNECTOR_BASE_URL ??= 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY ??= 'search-integration-test-key';
 process.env.ADMIN_API_KEY ??= 'search-integration-admin-key';
 process.env.COLLECTOR_SCHEDULER_TICK_SECONDS ??= '3600';
+process.env.NATS_URL ??= 'nats://127.0.0.1:4222';
 
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 

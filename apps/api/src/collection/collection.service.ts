@@ -17,6 +17,7 @@ import {
   type CollectionRun,
   type CollectionRunTrigger,
 } from '../db/schema.js';
+import { insertVacancyEventOutbox } from '../events/vacancy-event-outbox.js';
 import type { SearchFilters } from '../searches/search.validation.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import {
@@ -263,6 +264,7 @@ export class CollectionService implements OnModuleInit {
     await this.database.db.transaction(async (tx) => {
       const now = new Date();
       const saved = await upsertVacancyCards(tx, cards, now);
+      await insertVacancyEventOutbox(tx, saved.changes, now);
 
       for (const vacancy of saved.items) {
         await tx.insert(searchVacancies).values({

@@ -1,6 +1,6 @@
 # Job Collector
 
-Job Collector разрабатывается поэтапно. Collector API хранит конфигурации поисков, выполняет ручной и автоматический сбор вакансий по расписанию через HH Connector, отдаёт общий каталог собранных вакансий и умеет запрашивать результаты поиска по фильтрам с обновлением каталога; детальные карточки появятся позже. Общий [план развития](docs/roadmap.md) и [исходный черновик](docs/drafts/project-brief-2026-12-15.md) хранятся в `docs/`.
+Job Collector разрабатывается поэтапно. Collector API хранит конфигурации поисков, выполняет ручной и автоматический сбор вакансий по расписанию через HH Connector, отдаёт общий каталог собранных вакансий, умеет запрашивать результаты поиска по фильтрам с обновлением каталога и публикует изменения каталога в NATS JetStream для независимых сервисов; детальные карточки появятся позже. Общий [план развития](docs/roadmap.md), [инструкция по потоку событий](docs/event-stream.md) и [исходный черновик](docs/drafts/project-brief-2026-12-15.md) хранятся в `docs/`.
 
 Проект ранее назывался Job Hunter и был переименован в Job Collector.
 
@@ -24,16 +24,16 @@ pnpm install --frozen-lockfile
 
 ## База данных
 
-В корне есть два шаблона окружения: `.env.dev.example` для локального API с адресом БД `localhost` и `.env.prod.example` для контейнерного API с адресом БД `postgres`. Помимо настроек БД они содержат параметры HH Connector и ключ доступа Collector API. Их копии `.env.dev` и `.env.prod` содержат реальные пароли и ключи, игнорируются Git и используются соответствующими Compose- и Make-командами.
+В корне есть два шаблона окружения: `.env.dev.example` для локального API с адресом БД `localhost` и `.env.prod.example` для контейнерного API с адресом БД `postgres`. Помимо настроек БД они содержат параметры HH Connector, ключ доступа Collector API и адрес NATS `NATS_URL`. Их копии `.env.dev` и `.env.prod` содержат реальные пароли и ключи, игнорируются Git и используются соответствующими Compose- и Make-командами.
 
-Для Collector API нужен PostgreSQL. Dev-база запускается в Docker, а API — через pnpm на хосте. Скопируйте пример и замените `POSTGRES_PASSWORD` и пароль в `DATABASE_URL` на одинаковое локальное значение:
+Для Collector API нужны PostgreSQL и NATS JetStream. Dev-база и NATS запускаются в Docker, а API — через pnpm на хосте. Скопируйте пример, замените `POSTGRES_PASSWORD` и пароль в `DATABASE_URL` на одинаковое локальное значение и убедитесь, что в `NATS_URL` указан `nats://localhost:4222`:
 
 ```bash
 cp .env.dev.example .env.dev
-docker compose --env-file .env.dev -f compose.dev.yaml up -d --wait postgres
+docker compose --env-file .env.dev -f compose.dev.yaml up -d --wait postgres nats
 ```
 
-Порт БД доступен только на `127.0.0.1` (по умолчанию `5432`). `POSTGRES_PORT` и порт в `DATABASE_URL` должны совпадать. Файл `.env.dev` игнорируется Git. Для остановки без удаления данных:
+Порт БД доступен только на `127.0.0.1` (по умолчанию `5432`). `POSTGRES_PORT` и порт в `DATABASE_URL` должны совпадать. NATS доступен локально на `127.0.0.1:${NATS_PORT:-4222}`; порт меняется переменной `NATS_PORT`, и тогда `NATS_URL` должен указывать на тот же порт. Файл `.env.dev` игнорируется Git. NATS хранит JetStream в отдельном томе `nats_data`. Для остановки без удаления данных:
 
 ```bash
 docker compose --env-file .env.dev -f compose.dev.yaml down
@@ -55,7 +55,7 @@ pnpm dev:api
 
 Production разворачивается из GitHub Actions при каждом push в `master`. Workflow запускает сборку и тесты, публикует в GHCR два образа с тегом SHA коммита — runtime-образ Collector с API и Admin и отдельный образ миграций — и только после успешной публикации разворачивает эти образы на VPS через `compose.prod.yaml`. На VPS образы не собираются.
 
-Сервис `job-collector` подключён к существующей сети `timeweeb` и к внутренней сети `database`. Через `timeweeb` его видит proxy, и он сам обращается к HH Connector по `http://hh-connector:3000`. PostgreSQL подключён только к внутренней сети и не публикует порт на хосте.
+Сервис `job-collector` подключён к существующей сети `timeweeb` и к внутренней сети `database`. Через `timeweeb` его видит proxy, и он сам обращается к HH Connector по `http://hh-connector:3000`. PostgreSQL подключён только к внутренней сети и не публикует порт на хосте. NATS JetStream работает в сервисе `nats` с постоянным томом `nats_data`, подключён к внутренней сети и к `timeweeb`, порт на хосте не публикует. Collector получает адрес NATS через `NATS_URL`; по умолчанию в production используется `nats://nats:4222`.
 
 Приложение открывается по адресу `https://job-collector.gorushkinlab.ru/`. Collector Admin работает от корня, Collector API — по `/api/v1/...`, проверка состояния `/health` доступна без ключа. Прямой адрес API на хосте — `http://127.0.0.1:3000/api/v1/searches` (порт задаётся `APP_PORT`).
 
@@ -70,6 +70,7 @@ Production разворачивается из GitHub Actions при каждо�
 | Variable | `APP_NAME` | Имя контейнера и подкаталога; для этого проекта — `job-collector` |
 | Variable | `APP_PORT` | Свободный порт VPS, направляемый на порт `3000` контейнера |
 | Variable | `APP_NETWORK` | Существующая Docker-сеть; для этого проекта — `timeweeb` |
+| Variable | `NATS_URL` | Адрес NATS для Collector API; для production — `nats://nats:4222` |
 | Variable | `POSTGRES_USER` | Имя пользователя PostgreSQL |
 | Variable | `POSTGRES_DB` | Имя базы данных PostgreSQL |
 | Variable | `HH_CONNECTOR_BASE_URL` | `http://hh-connector:3000` |
@@ -82,11 +83,11 @@ Production разворачивается из GitHub Actions при каждо�
 | Secret | `ADMIN_API_KEY` | Рабочий ключ Collector API; отдельный случайный ключ, например `openssl rand -base64 32` |
 | Secret | `HH_CONNECTOR_API_KEY` | Ключ `API_KEY` HH Connector |
 
-`HH_CONNECTOR_API_KEY` должен совпадать с `API_KEY` HH Connector: секреты между репозиториями не передаются, поэтому при ротации ключа обновите оба репозитория. `DATABASE_URL` не задаётся отдельно — workflow собирает его из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`. Встроенный `GITHUB_TOKEN` используется для публикации и авторизации GHCR; отдельный секрет GHCR не нужен. `NODE_ENV`, `PORT` и `ADMIN_DIST_PATH` уже заданы образом.
+`HH_CONNECTOR_API_KEY` должен совпадать с `API_KEY` HH Connector: секреты между репозиториями не передаются, поэтому при ротации ключа обновите оба репозитория. `DATABASE_URL` не задаётся отдельно — workflow собирает его из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`. `NATS_URL` обязателен для нового Collector API и передаётся workflow в runtime-окружение; при откате с прежним окружением без этой переменной Compose подставляет `nats://nats:4222`. Встроенный `GITHUB_TOKEN` используется для публикации и авторизации GHCR; отдельный секрет GHCR не нужен. `NODE_ENV`, `PORT` и `ADMIN_DIST_PATH` уже заданы образом.
 
 На VPS нужны Docker, плагин Docker Compose, `curl`, доступ к GHCR, существующая сеть `timeweeb` и свободный `APP_PORT`. Runtime-окружение workflow записывает в `$WORK_DIR/$APP_NAME/.env` с правами `0600`; теги образов передаются в [scripts/deploy.sh](scripts/deploy.sh) отдельно от секретов.
 
-Порядок выпуска: workflow скачивает образы, применяет миграции образом с тем же SHA, затем заменяет API и проверяет `/health`. Если новая версия не прошла проверку, deploy-скрипт автоматически запускает предыдущий образ API с прежним runtime-окружением. База и уже применённые миграции при этом не откатываются. Поэтому каждая миграция должна оставаться совместимой с предыдущей версией приложения: удаление или переименование используемых колонок и таблиц, а также ужесточение ограничений выполняется отдельным более поздним релизом, после вывода предыдущей версии. Если предыдущего образа нет (первый выпуск), автоматического отката нет.
+Порядок выпуска: workflow скачивает образы, применяет миграции образом с тем же SHA, запускает NATS, затем заменяет API и проверяет `/health`. Если новая версия не прошла проверку, deploy-скрипт автоматически запускает предыдущий образ API с прежним runtime-окружением. База, уже применённые миграции и том NATS при этом не откатываются. Поэтому каждая миграция должна оставаться совместимой с предыдущей версией приложения: удаление или переименование используемых колонок и таблиц, а также ужесточение ограничений выполняется отдельным более поздним релизом, после вывода предыдущей версии. Если предыдущего образа нет (первый выпуск), автоматического отката нет.
 
 ### Резервное копирование
 
@@ -101,19 +102,19 @@ docker compose --env-file .env -f compose.prod.yaml exec -T postgres \
 
 ### Ручной запуск production-образов
 
-Основной путь — автоматический выпуск. При необходимости production-подобный стек можно поднять вручную из опубликованных в GHCR образов. Скопируйте пример, задайте пароли и ключи, `APP_PORT`, `APP_NETWORK`, а также теги `JOB_COLLECTOR_IMAGE` и `JOB_COLLECTOR_MIGRATE_IMAGE`. Внешняя сеть `timeweeb` должна существовать, а HH Connector должен быть доступен по `HH_CONNECTOR_BASE_URL`. Файл `.env.prod` игнорируется Git.
+Основной путь — автоматический выпуск. При необходимости production-подобный стек можно поднять вручную из опубликованных в GHCR образов. Скопируйте пример, задайте пароли и ключи, `APP_PORT`, `APP_NETWORK`, `NATS_URL`, а также теги `JOB_COLLECTOR_IMAGE` и `JOB_COLLECTOR_MIGRATE_IMAGE`. Внешняя сеть `timeweeb` должна существовать, а HH Connector должен быть доступен по `HH_CONNECTOR_BASE_URL`. Файл `.env.prod` игнорируется Git.
 
 ```bash
 cp .env.prod.example .env.prod
 docker login ghcr.io
-docker compose --env-file .env.prod -f compose.prod.yaml pull job-collector migrate
-docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres
+docker compose --env-file .env.prod -f compose.prod.yaml pull job-collector migrate nats
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait postgres nats
 docker compose --env-file .env.prod -f compose.prod.yaml run --rm migrate
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --wait --no-deps job-collector
 docker compose --env-file .env.prod -f compose.prod.yaml ps
 ```
 
-PostgreSQL получает имя сервиса `postgres` внутри закрытой сети Compose. Collector API не запустится без настроек HH Connector и ключа доступа; команде миграции они не нужны. Для остановки с сохранением данных:
+PostgreSQL получает имя сервиса `postgres` внутри закрытой сети Compose, NATS — имя `nats`. Collector API не запустится без настроек HH Connector, ключа доступа и корректного `NATS_URL`; команде миграции они не нужны. Для остановки с сохранением данных:
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yaml down
@@ -124,14 +125,14 @@ docker compose --env-file .env.prod -f compose.prod.yaml down
 После создания `.env.dev` и `.env.prod` можно использовать [Makefile](Makefile). Он выполняет те же команды Compose и pnpm в нужном порядке:
 
 ```bash
-make dev             # dev-база → миграция → API и frontend через pnpm
-make dev-db-down     # остановить dev-базу, сохранив том
-make prod-up         # pull образов → БД → миграция → job-collector
+make dev             # dev-база и NATS → миграция → API и frontend через pnpm
+make dev-db-down     # остановить dev-сервисы (PostgreSQL и NATS), сохранив тома
+make prod-up         # pull образов → БД → NATS → миграция → job-collector
 make prod-status
 make prod-down       # остановить prod-стек, сохранив том
 ```
 
-Отдельные шаги доступны как `make dev-db-up`, `make dev-migrate`, `make dev-api`, `make prod-pull`, `make prod-db-up` и `make prod-migrate`. Эти prod-цели поднимают опубликованные образы вручную; production-выпуск выполняется через GitHub Actions. `make help` выводит все цели. Команды проверяют наличие файла окружения и не запускаются с заглушками `replace_with_` из примеров.
+Отдельные шаги доступны как `make dev-db-up`, `make dev-nats-up`, `make dev-migrate`, `make dev-api`, `make prod-pull`, `make prod-db-up`, `make prod-nats-up` и `make prod-migrate`. Эти prod-цели поднимают опубликованные образы вручную; production-выпуск выполняется через GitHub Actions. `make help` выводит все цели. Команды проверяют наличие файла окружения и не запускаются с заглушками `replace_with_` из примеров.
 
 ## HH Connector
 
@@ -141,17 +142,30 @@ Collector API получает вакансии через отдельный с
 - `HH_CONNECTOR_API_KEY` — ключ из `API_KEY` HH Connector. Он передаётся в заголовке `Authorization`, не должен попадать во frontend или репозиторий.
 - `COLLECTOR_MAX_PAGES_PER_RUN` — общий лимит страниц на один запуск, целое положительное число; по умолчанию `50`.
 
-Без адреса и ключа Collector API не стартует. Для локальной разработки добавьте переменные в `.env.dev`: `make dev` загрузит их вместе с остальным окружением. При доступе через публичную сеть передавайте ключ только по HTTPS. Если HH Connector запускается локально, назначьте ему порт, отличный от порта Collector API (`3000` по умолчанию), например `3001`.
+Без адреса и ключа HH Connector, а также без `NATS_URL` Collector API не стартует. Для локальной разработки добавьте переменные в `.env.dev`: `make dev` загрузит их вместе с остальным окружением. При доступе через публичную сеть передавайте ключ только по HTTPS. Если HH Connector запускается локально, назначьте ему порт, отличный от порта Collector API (`3000` по умолчанию), например `3001`.
 
 Collector API принимает обновлённый контракт карточки: помимо прежних полей HH Connector возвращает `publishedAt`, `createdAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount`, `workFormats` и `sourceData`. `id` и `url` остаются обязательными непустыми строками, а `title`, `employerName`, даты, счётчики, `workFormats` и `sourceData` могут быть `null`. Даты, счётчики и `workFormats` сохраняются в каталоге и отдаются в API; массив форматов сохраняется полностью, включая неизвестные строковые коды. Уже сохранённые вакансии получают `work_formats` разовым заполнением из `sourceData.workFormats`. `sourceData` хранится в БД как исходный снимок и в ответ каталога не входит. Если `hasNextPage` равен `null`, обход прекращается, а запуск получает `partial` с ошибкой `PAGINATION_UNKNOWN`; `issues` и `diagnostics.summary` принимаются без отказа страницы, при этом распознаваемые `issues` пишутся в журнал.
 
 ## Автоматический сбор по расписанию
 
-Включённые поиски запускаются автоматически внутри Collector API: отдельный cron, очередь или внешний сервис не нужны. Период проверки задаётся переменной `COLLECTOR_SCHEDULER_TICK_SECONDS` — целым положительным числом секунд, по умолчанию `60`; при некорректном значении Collector API не запускается. Первый тик после запуска выполняется через этот период.
+Включённые поиски запускаются автоматически внутри Collector API: отдельный cron, очередь или внешний сервис для запуска сбора не нужны; NATS используется только для публикации изменений каталога (см. «Поток событий вакансий»). Период проверки задаётся переменной `COLLECTOR_SCHEDULER_TICK_SECONDS` — целым положительным числом секунд, по умолчанию `60`; при некорректном значении Collector API не запускается. Первый тик после запуска выполняется через этот период.
 
 На каждом тике API читает из PostgreSQL включённые поиски и их последний запуск (`lastRun` по времени начала). Поиск запускается с `trigger: "scheduled"`, если запусков ещё не было либо с момента `lastRun.startedAt` прошло не меньше `intervalSeconds`. Если последний запуск ещё выполняется, поиск пропускается. Учитывается последний запуск любого триггера, поэтому ручной запуск сдвигает следующий автоматический запуск. За один тик для одного поиска создаётся не более одного запуска, а пропущенные из-за остановки API интервалы не догоняются: после восстановления выполняется один запуск, а не серия. При старте API зависшие запуски со статусом `running` помечаются `failed` с причиной `RUN_INTERRUPTED` и не возобновляются.
 
 Интервалы отсчитываются от времени старта и округляются вверх до следующего тика: при тике 60 секунд поиск с `intervalSeconds: 90` запустится примерно через 120 секунд. Планировщик рассчитан на один процесс API; при нескольких репликах понадобится внешняя блокировка или очередь. Период тика и остальные настройки окружения описаны в таблице переменных production-выпуска выше.
+
+## Поток событий вакансий
+
+Collector API публикует изменения каталога вакансий в NATS JetStream. Это общий поток для независимых сервисов-потребителей: они сами читают его, хранят свою позицию и применяют собственные функции. Collector не фильтрует события по потребителям, не хранит их подписки и не отправляет уведомления; Telegram и фильтры клиентов относятся к сервису-потребителю.
+
+- Stream — `VACANCIES`, subjects — `vacancy.discovered` и `vacancy.updated`.
+- Событие изменения вакансии записывается в transactional outbox в той же транзакции, что и вакансия, при сборе и интерактивном поиске, а затем публикуется в JetStream. Доставка at-least-once: повторно доставленное событие имеет тот же `eventId`.
+- Событие `vacancy.discovered` создаётся для впервые сохранённой вакансии, `vacancy.updated` — при изменении нормализованных полей карточки. Для неизменившейся вакансии и изменения только `sourceData` события нет.
+- В событии — публичный снимок вакансии без `sourceData`, привязки к поиску и данных потребителей. Полный контракт, формат сообщения и пример durable-потребителя приведены в [docs/event-stream.md](docs/event-stream.md).
+- Stream использует политику `Limits`: в первом этапе без ограничения по возрасту и с лимитом размера 1 ГиБ; при заполнении вытесняются самые старые сообщения.
+- Если NATS временно недоступен, Collector продолжает собирать вакансии: события накапливаются в outbox и публикуются после восстановления. Collector API не запускается без корректного `NATS_URL`.
+
+В локальной разработке NATS поднимается командой `make dev-nats-up` (или `docker compose --env-file .env.dev -f compose.dev.yaml up -d --wait nats`) и доступен по `nats://localhost:4222`. В production NATS работает сервисом `nats` с томом `nats_data` и доступен внутри Docker-сетей по `nats://nats:4222`. Для проверки публикации в тестах запустите NATS и выполните `pnpm --filter api test:stream`.
 
 ## Журнал событий
 
@@ -202,7 +216,7 @@ pnpm dev:api
 pnpm dev:admin
 ```
 
-Самый короткий путь для совместного запуска с dev-базой — `make dev`: команда поднимает PostgreSQL, применяет миграции и запускает API и admin. Для ручного запуска сначала выполните команды раздела «База данных», затем загрузите `.env.dev` в терминале с API и запустите `pnpm dev`. API по умолчанию слушает порт `3000`; изменить его можно переменной `PORT`. Frontend доступен по адресу `http://localhost:5173/`.
+Самый короткий путь для совместного запуска с dev-базой — `make dev`: команда поднимает PostgreSQL и NATS, применяет миграции и запускает API и admin. Для ручного запуска сначала выполните команды раздела «База данных», затем загрузите `.env.dev` в терминале с API и запустите `pnpm dev`. API по умолчанию слушает порт `3000`; изменить его можно переменной `PORT`. Frontend доступен по адресу `http://localhost:5173/`.
 
 Admin обращается к API по путям `/api/v1/...`. Dev-сервер Vite обслуживает приложение от корня и проксирует запросы `/api` в `API_PROXY_TARGET` без изменения пути. Адрес `API_PROXY_TARGET` читается из корневого `.env.dev`; по умолчанию используется `http://localhost:3000`. Если API запущен на другом порту, укажите, например, `API_PROXY_TARGET='http://localhost:3100'` в `.env.dev` и перезапустите Vite. Отдельный файл окружения в `apps/admin` не требуется.
 
@@ -312,7 +326,7 @@ curl http://localhost:3000/api/v1/hh-connector/diagnostics
 
 Collector API сам обращается к `GET /api/v1/upstream-diagnostics` коннектора с серверным ключом и возвращает снимок `{ startedAt, summary, history }`. `summary` — накопительный итог процесса коннектора, `history` — ограниченная история наблюдений с URL страниц и контекстом поиска. Данные не сохраняются в БД и не связываются с запусками; каждый запрос получает свежее состояние коннектора. Если коннектор недоступен, не ответил вовремя, вернул не-2xx или неожиданный ответ, Collector API отвечает `502` с `errorCode` `HH_CONNECTOR_UNAVAILABLE`, `HH_CONNECTOR_TIMEOUT`, `HH_CONNECTOR_HTTP_<status>` или `HH_CONNECTOR_INVALID_RESPONSE` и без диагностических данных. Ключ и базовый адрес коннектора в ответ и в браузер не попадают.
 
-При добавлении маршрута или изменении тела запроса, ответа либо статуса обновляйте описание OpenAPI в контроллере и контрактные проверки. Схемы входа для `POST` и `PATCH` поисков формируются из Zod-схем `search.validation.ts`, тело интерактивного поиска — из `interactive-search.validation.ts`, а параметры каталога — из `vacancy.validation.ts`; изменения этих правил проверяйте командой `pnpm --filter api test`. Сверку реальных HTTP-ответов с документацией выполняйте командой `pnpm --filter api test:db` после запуска dev-базы и задания `DATABASE_URL` (или после загрузки `.env.dev`).
+При добавлении маршрута или изменении тела запроса, ответа либо статуса обновляйте описание OpenAPI в контроллере и контрактные проверки. Схемы входа для `POST` и `PATCH` поисков формируются из Zod-схем `search.validation.ts`, тело интерактивного поиска — из `interactive-search.validation.ts`, а параметры каталога — из `vacancy.validation.ts`; изменения этих правил проверяйте командой `pnpm --filter api test`. Сверку реальных HTTP-ответов с документацией выполняйте командой `pnpm --filter api test:db` после запуска dev-базы и задания `DATABASE_URL` (или после загрузки `.env.dev`). Для интеграционных тестов публикации в NATS нужен запущенный NATS JetStream (например, `make dev-nats-up`); они запускаются командой `pnpm --filter api test:stream`.
 
 ## Сборка
 
@@ -327,4 +341,4 @@ pnpm build:api
 pnpm build:admin
 ```
 
-Ручной и автоматический сбор по расписанию через HH Connector, интерактивный поиск, каталог вакансий, диагностика HH Connector и журнал событий Collector API уже доступны; история запусков и детальные карточки появятся в следующих изменениях.
+Ручной и автоматический сбор по расписанию через HH Connector, интерактивный поиск, каталог вакансий, диагностика HH Connector, журнал событий Collector API и публикация изменений каталога в NATS JetStream уже доступны; история запусков и детальные карточки появятся в следующих изменениях.

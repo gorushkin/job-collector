@@ -15,6 +15,7 @@ import {
 } from '../collection/hh-connector.client.js';
 import { DatabaseService } from '../db/database.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { vacancyEventSchema } from '../events/vacancy-event.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import { VacanciesController } from '../vacancies/vacancies.controller.js';
@@ -30,6 +31,7 @@ if (!process.env.DATABASE_URL) {
 process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY = 'interactive-search-integration-key';
 process.env.ADMIN_API_KEY = 'interactive-search-integration-admin-key';
+process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
@@ -249,6 +251,68 @@ describe('interactive search with PostgreSQL', () => {
       [id],
     );
     expect(saved.rows[0].work_formats).toEqual(['REMOTE', 'NEW_FORMAT']);
+  });
+
+  it('writes vacancy events for interactive search changes', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { title: 'Original' })], false),
+    );
+    await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const discovered = await pool.query(
+      `SELECT o.type, o.payload
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1
+       ORDER BY o.sequence`,
+      [id],
+    );
+    expect(discovered.rows).toHaveLength(1);
+    expect(discovered.rows[0].type).toBe('vacancy.discovered');
+    expect(vacancyEventSchema.parse(discovered.rows[0].payload)).toMatchObject({
+      type: 'vacancy.discovered',
+      vacancy: { externalId: id, title: 'Original' },
+    });
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { title: 'Original' })], false),
+    );
+    await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const unchanged = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1`,
+      [id],
+    );
+    expect(unchanged.rows[0].count).toBe(1);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { title: 'Updated' })], false),
+    );
+    await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const events = await pool.query(
+      `SELECT o.type, o.payload
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1
+       ORDER BY o.sequence`,
+      [id],
+    );
+    expect(events.rows.map((row) => row.type)).toEqual([
+      'vacancy.discovered',
+      'vacancy.updated',
+    ]);
+    expect(events.rows[1].payload).toMatchObject({
+      type: 'vacancy.updated',
+      vacancy: { externalId: id, title: 'Updated' },
+    });
   });
 
   it('updates a vacancy when only workFormats changes', async () => {

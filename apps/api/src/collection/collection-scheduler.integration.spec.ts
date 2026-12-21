@@ -25,6 +25,7 @@ process.env.HH_CONNECTOR_API_KEY = 'scheduler-integration-test-key';
 process.env.ADMIN_API_KEY = 'scheduler-integration-admin-key';
 process.env.COLLECTOR_MAX_PAGES_PER_RUN = '2';
 process.env.COLLECTOR_SCHEDULER_TICK_SECONDS = '3600';
+process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const TEST_SEARCH_PREFIX = 'Scheduled collection integration test ';
 const TEST_VACANCY_PREFIX = 'scheduler-it-';

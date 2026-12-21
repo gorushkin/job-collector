@@ -9,6 +9,7 @@ import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { ActivityLogService } from '../activity-log/activity-log.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
+import { vacancyEventSchema } from '../events/vacancy-event.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import type { SearchFilters } from '../searches/search.validation.js';
@@ -30,6 +31,7 @@ process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY = 'collection-integration-test-key';
 process.env.COLLECTOR_MAX_PAGES_PER_RUN = '2';
 process.env.ADMIN_API_KEY = 'collection-integration-admin-key';
+process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
@@ -417,6 +419,116 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(saved.rows[0].responses_count).toBe(2);
   });
 
+  it('writes discovered and updated events and skips unchanged vacancies', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { title: 'Original', sourceData: { secret: true } })], false),
+    );
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    const discovered = await pool.query(
+      `SELECT o.type, o.payload
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1
+       ORDER BY o.sequence`,
+      [id],
+    );
+    expect(discovered.rows).toHaveLength(1);
+    expect(discovered.rows[0].type).toBe('vacancy.discovered');
+    expect(vacancyEventSchema.parse(discovered.rows[0].payload)).toMatchObject({
+      type: 'vacancy.discovered',
+      schemaVersion: 1,
+      vacancy: { externalId: id, title: 'Original' },
+    });
+    expect(discovered.rows[0].payload.vacancy).not.toHaveProperty('sourceData');
+    expect(discovered.rows[0].payload.vacancy).not.toHaveProperty('status');
+    expect(discovered.rows[0].payload.vacancy).not.toHaveProperty('novelty');
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Original' })], false));
+    const second = await startRun(search.id);
+    await waitForRun(search.id, second.id as string);
+
+    const unchanged = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1`,
+      [id],
+    );
+    expect(unchanged.rows[0].count).toBe(1);
+
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Updated' })], false));
+    const third = await startRun(search.id);
+    await waitForRun(search.id, third.id as string);
+
+    const events = await pool.query(
+      `SELECT o.type, o.payload
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1
+       ORDER BY o.sequence`,
+      [id],
+    );
+    expect(events.rows.map((row) => row.type)).toEqual([
+      'vacancy.discovered',
+      'vacancy.updated',
+    ]);
+    expect(events.rows[1].payload).toMatchObject({
+      type: 'vacancy.updated',
+      vacancy: { externalId: id, title: 'Updated' },
+    });
+  });
+
+  it('rolls back the vacancy change when writing an outbox event fails', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await pool.query(`
+      DROP TRIGGER IF EXISTS test_fail_vacancy_outbox ON vacancy_outbox;
+      DROP FUNCTION IF EXISTS test_fail_vacancy_outbox_fn();
+      CREATE FUNCTION test_fail_vacancy_outbox_fn() RETURNS trigger AS $$
+      BEGIN
+        IF (NEW.payload->'vacancy'->>'externalId') = '${id}' THEN
+          RAISE EXCEPTION 'forced outbox failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_fail_vacancy_outbox
+        BEFORE INSERT ON vacancy_outbox
+        FOR EACH ROW EXECUTE FUNCTION test_fail_vacancy_outbox_fn();
+    `);
+
+    try {
+      fetchPage.mockResolvedValueOnce(connectorPage([card(id)], false));
+      const started = await startRun(search.id);
+      const finished = await waitForRun(search.id, started.id as string);
+
+      expect(finished).toMatchObject({
+        status: 'failed',
+        pagesFetched: 0,
+        fetchedCount: 0,
+        insertedCount: 0,
+        error: 'COLLECTION_FAILED',
+      });
+
+      const vacancy = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM vacancies WHERE external_id = $1',
+        [id],
+      );
+      expect(vacancy.rows[0].count).toBe(0);
+    } finally {
+      await pool.query('DROP TRIGGER IF EXISTS test_fail_vacancy_outbox ON vacancy_outbox');
+      await pool.query('DROP FUNCTION IF EXISTS test_fail_vacancy_outbox_fn()');
+      logError.mockRestore();
+    }
+  });
+
   it('does not count a sourceData-only change as an update', async () => {
     const id = newExternalId();
     const search = await createSearch();
@@ -720,6 +832,13 @@ describe('manual collection runs with PostgreSQL', () => {
       [id],
     );
     expect(vacancy.rows[0].count).toBe(0);
+    const outbox = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM vacancy_outbox
+       WHERE payload->'vacancy'->>'externalId' = $1`,
+      [id],
+    );
+    expect(outbox.rows[0].count).toBe(0);
   });
 
   it('returns 400 and 404 for invalid or unknown run references', async () => {

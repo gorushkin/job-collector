@@ -17,6 +17,7 @@ import { readAdminStaticConfig, registerAdminStatic } from './admin-static.js';
 process.env.HH_CONNECTOR_BASE_URL = 'http://127.0.0.1:9';
 process.env.HH_CONNECTOR_API_KEY = 'admin-static-test-connector-key';
 process.env.ADMIN_API_KEY = 'admin-static-test-admin-key';
+process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const INDEX_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
 const ASSET_JS = 'console.log("collector admin");';
