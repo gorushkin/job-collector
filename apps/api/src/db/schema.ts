@@ -42,6 +42,7 @@ export const vacancies = pgTable('vacancies', {
   employerName: text('employer_name'),
   salaryText: text('salary_text'),
   location: text('location'),
+  workFormats: text('work_formats').array(),
   publishedAt: timestamp('published_at', { withTimezone: true }),
   sourceCreatedAt: timestamp('source_created_at', { withTimezone: true }),
   lastChangedAt: timestamp('last_changed_at', { withTimezone: true }),

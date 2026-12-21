@@ -8,7 +8,8 @@ import {
 } from '@/components/ui/table';
 import type { Vacancy } from './api';
 import { formatVacancyDate, formatVacancyElapsed } from './date';
-import { formatVacancyStatus, getVacancyRowTone } from './status';
+import { getVacancyRowTone } from './status';
+import { getVacancyWorkFormat } from './workFormats';
 
 interface VacancyTableProps {
   items: Vacancy[];
@@ -31,10 +32,10 @@ export function VacancyTable({ items, now }: VacancyTableProps) {
               role="columnheader"
               className={`${compactMobileLayout} max-lg:whitespace-normal max-lg:px-1.5 max-lg:text-xs`}
             >
-              Опубликовано
+              Дата
             </TableHead>
             <TableHead role="columnheader" className={hiddenOnMobile}>
-              Статус
+              Новизна
             </TableHead>
             <TableHead role="columnheader" className={hiddenOnMobile}>
               Прошло
@@ -50,6 +51,9 @@ export function VacancyTable({ items, now }: VacancyTableProps) {
             </TableHead>
             <TableHead role="columnheader" className={hiddenOnMobile}>
               Локация
+            </TableHead>
+            <TableHead role="columnheader" className={hiddenOnMobile}>
+              Формат
             </TableHead>
             <TableHead
               role="columnheader"
@@ -88,7 +92,7 @@ export function VacancyTable({ items, now }: VacancyTableProps) {
                   {formatVacancyDate(vacancy.publishedAt, currentTime) ?? '—'}
                 </TableCell>
                 <TableCell role="cell" className={hiddenOnMobile}>
-                  {formatVacancyStatus(vacancy.status)}
+                  {vacancy.novelty ?? ''}
                 </TableCell>
                 <TableCell role="cell" className={hiddenOnMobile}>
                   {formatVacancyElapsed(vacancy.status, vacancy, currentTime) ?? '—'}
@@ -111,6 +115,9 @@ export function VacancyTable({ items, now }: VacancyTableProps) {
                 </TableCell>
                 <TableCell role="cell" className={hiddenOnMobile}>
                   {vacancy.location ?? '—'}
+                </TableCell>
+                <TableCell role="cell" className={hiddenOnMobile}>
+                  {getVacancyWorkFormat(vacancy.workFormats) ?? '—'}
                 </TableCell>
                 <TableCell
                   role="cell"

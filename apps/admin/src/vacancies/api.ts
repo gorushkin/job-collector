@@ -15,6 +15,10 @@ export const VACANCY_STATUSES = [
 
 export type VacancyStatus = (typeof VACANCY_STATUSES)[number];
 
+export const VACANCY_NOVELTIES = ['H', 'D', 'W', 'M'] as const;
+
+export type VacancyNovelty = (typeof VACANCY_NOVELTIES)[number];
+
 export interface Vacancy {
   id: string;
   source: string;
@@ -24,6 +28,7 @@ export interface Vacancy {
   employerName: string | null;
   salaryText: string | null;
   location: string | null;
+  workFormats: string[] | null;
   publishedAt: string | null;
   sourceCreatedAt: string | null;
   lastChangedAt: string | null;
@@ -34,6 +39,7 @@ export interface Vacancy {
   createdAt: string;
   updatedAt: string;
   status: VacancyStatus;
+  novelty: VacancyNovelty | null;
 }
 
 export interface VacancyPage {

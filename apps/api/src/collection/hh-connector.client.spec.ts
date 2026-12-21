@@ -33,6 +33,7 @@ const pageBody = {
       employerName: 'getmatch',
       salaryText: 'от 220 000 ₽',
       location: 'Москва',
+      workFormats: ['REMOTE', 'HYBRID'],
       publishedAt: '2026-12-14T10:00:00.000Z',
       createdAt: '2026-12-01T10:00:00.000Z',
       lastChangedAt: '2026-12-15T10:00:00.000Z',
@@ -91,6 +92,7 @@ describe('HH Connector client', () => {
           ...pageBody.items[0],
           title: null,
           employerName: null,
+          workFormats: null,
           publishedAt: null,
           createdAt: null,
           lastChangedAt: null,
@@ -119,6 +121,7 @@ describe('HH Connector client', () => {
     expect(result.items[0]).toMatchObject({
       title: null,
       employerName: null,
+      workFormats: null,
       publishedAt: null,
       createdAt: null,
       lastChangedAt: null,
@@ -150,6 +153,7 @@ describe('HH Connector client', () => {
 
   it.each([
     ['publishedAt', 'not-a-date'],
+    ['workFormats', 'not-an-array'],
     ['responsesCount', -1],
     ['totalResponsesCount', 1.5],
     ['sourceData', 'not-an-object'],

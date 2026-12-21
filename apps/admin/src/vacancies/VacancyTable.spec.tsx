@@ -31,6 +31,7 @@ const baseVacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
+  workFormats: ['ON_SITE', 'REMOTE'],
   publishedAt: iso(2026, 11, 20, 10, 5),
   sourceCreatedAt: iso(2020, 0, 2, 15, 4),
   lastChangedAt: iso(2026, 11, 19, 9, 30),
@@ -41,6 +42,7 @@ const baseVacancy: Vacancy = {
   createdAt: iso(2026, 11, 19, 10, 30),
   updatedAt: iso(2026, 11, 19, 10, 0),
   status: 'old',
+  novelty: null,
 };
 
 function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
@@ -61,17 +63,19 @@ describe('VacancyTable', () => {
     render(<VacancyTable items={[vacancy()]} now={now} />);
 
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Опубликовано',
-      'Статус',
+      'Дата',
+      'Новизна',
       'Прошло',
       'Название',
       'Работодатель',
       'Локация',
+      'Формат',
       'Отклики',
       'Всего откликов',
       'Создано',
       'Изменено',
     ]);
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Зарплата' })).not.toBeInTheDocument();
     expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
   });
@@ -127,19 +131,19 @@ describe('VacancyTable', () => {
     expect(oldRow.getByText('2 д')).toBeInTheDocument();
 
     const unknownRow = within(rowFor('Unknown vacancy'));
-    expect(unknownRow.getAllByText('—')).toHaveLength(5);
+    expect(unknownRow.getAllByText('—')).toHaveLength(4);
   });
 
-  it('shows new and updated labels and row tones from the API status', () => {
-    const cases: Array<{ status: VacancyStatus; label: string; tone: string | null }> = [
-      { status: 'c5min', label: 'Новая', tone: 'new-strong' },
-      { status: 'c1h', label: 'Новая', tone: 'new-medium' },
-      { status: 'c24h', label: 'Новая', tone: 'new-light' },
-      { status: 'u5min', label: 'Обновлённая', tone: 'updated-strong' },
-      { status: 'u1h', label: 'Обновлённая', tone: 'updated-medium' },
-      { status: 'u24h', label: 'Обновлённая', tone: 'updated-light' },
-      { status: 'old', label: '—', tone: null },
-      { status: 'unknown', label: '—', tone: null },
+  it('uses status only for row tone and does not render a status column', () => {
+    const cases: Array<{ status: VacancyStatus; tone: string | null }> = [
+      { status: 'c5min', tone: 'new-strong' },
+      { status: 'c1h', tone: 'new-medium' },
+      { status: 'c24h', tone: 'new-light' },
+      { status: 'u5min', tone: 'updated-strong' },
+      { status: 'u1h', tone: 'updated-medium' },
+      { status: 'u24h', tone: 'updated-light' },
+      { status: 'old', tone: null },
+      { status: 'unknown', tone: null },
     ];
     const items = cases.map(({ status }, index) => vacancy({
       id: `00000000-0000-4000-8000-00000000000${index}`,
@@ -150,16 +154,66 @@ describe('VacancyTable', () => {
 
     render(<VacancyTable items={items} now={now} />);
 
-    for (const [index, { label, tone }] of cases.entries()) {
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Новая')).not.toBeInTheDocument();
+    expect(screen.queryByText('Обновлённая')).not.toBeInTheDocument();
+
+    for (const [index, { tone }] of cases.entries()) {
       const row = rowFor(`Vacancy ${index}`);
-      const cells = within(row).getAllByRole('cell');
-      expect(cells[1]).toHaveTextContent(label);
       if (tone === null) {
         expect(row).not.toHaveAttribute('data-vacancy-tone');
       } else {
         expect(row).toHaveAttribute('data-vacancy-tone', tone);
       }
     }
+  });
+
+  it('renders novelty from the API and leaves a null novelty empty', () => {
+    const items = [
+      vacancy({ title: 'Novelty H', novelty: 'H' }),
+      vacancy({
+        id: '22222222-2222-4222-8222-222222222222',
+        externalId: 'external-2',
+        title: 'Novelty empty',
+        novelty: null,
+      }),
+    ];
+
+    render(<VacancyTable items={items} now={now} />);
+
+    expect(within(rowFor('Novelty H')).getAllByRole('cell')[1]).toHaveTextContent('H');
+    expect(within(rowFor('Novelty empty')).getAllByRole('cell')[1].textContent).toBe('');
+  });
+
+  it('selects the highest-priority format and ignores unknown codes', () => {
+    const items = [
+      vacancy({ title: 'Remote wins', workFormats: ['HYBRID', 'ON_SITE', 'REMOTE'] }),
+      vacancy({
+        id: '22222222-2222-4222-8222-222222222222',
+        externalId: 'external-2',
+        title: 'Hybrid wins',
+        workFormats: ['ON_SITE', 'HYBRID'],
+      }),
+      vacancy({
+        id: '33333333-3333-4333-8333-333333333333',
+        externalId: 'external-3',
+        title: 'Unknown only',
+        workFormats: ['NEW_FORMAT'],
+      }),
+      vacancy({
+        id: '44444444-4444-4444-8444-444444444444',
+        externalId: 'external-4',
+        title: 'No formats',
+        workFormats: null,
+      }),
+    ];
+
+    render(<VacancyTable items={items} now={now} />);
+
+    expect(within(rowFor('Remote wins')).getAllByRole('cell')[6]).toHaveTextContent('REMOTE');
+    expect(within(rowFor('Hybrid wins')).getAllByRole('cell')[6]).toHaveTextContent('HYBRID');
+    expect(within(rowFor('Unknown only')).getAllByRole('cell')[6]).toHaveTextContent('—');
+    expect(within(rowFor('No formats')).getAllByRole('cell')[6]).toHaveTextContent('—');
   });
 
   it('links to the original vacancy and falls back to a placeholder title', () => {
@@ -175,10 +229,11 @@ describe('VacancyTable', () => {
 
     const headers = screen.getAllByRole('columnheader');
     const hiddenHeaders = new Set([
-      'Статус',
+      'Новизна',
       'Прошло',
       'Работодатель',
       'Локация',
+      'Формат',
       'Создано',
       'Изменено',
     ]);
@@ -196,10 +251,10 @@ describe('VacancyTable', () => {
     const row = rowFor('Frontend developer');
     expect(row).toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
     const cells = within(row).getAllByRole('cell');
-    for (const index of [1, 2, 4, 5, 8, 9]) {
+    for (const index of [1, 2, 4, 5, 6, 9, 10]) {
       expect(cells[index]).toHaveClass('hidden', 'lg:table-cell');
     }
-    for (const index of [0, 3, 6, 7]) {
+    for (const index of [0, 3, 7, 8]) {
       expect(cells[index]).not.toHaveClass('hidden');
     }
     expect(cells[3]).toHaveClass(

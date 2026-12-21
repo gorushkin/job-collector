@@ -64,6 +64,7 @@ function card(id: string): VacancyCard {
     employerName: 'Example',
     salaryText: null,
     location: null,
+    workFormats: null,
     publishedAt: null,
     createdAt: null,
     lastChangedAt: null,

@@ -2,10 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { count, desc, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
+import { getVacancyNovelty, type VacancyNovelty } from './vacancy-novelty.js';
 import type { CatalogQuery } from './vacancy.validation.js';
 import { getVacancyStatus, type VacancyStatus } from './vacancy-status.js';
 
-export type CatalogVacancy = Omit<Vacancy, 'sourceData'> & { status: VacancyStatus };
+export type CatalogVacancy = Omit<Vacancy, 'sourceData'> & {
+  status: VacancyStatus;
+  novelty: VacancyNovelty | null;
+};
 
 export interface VacancyPage {
   items: CatalogVacancy[];
@@ -30,6 +34,7 @@ export class VacanciesService {
           employerName: vacancies.employerName,
           salaryText: vacancies.salaryText,
           location: vacancies.location,
+          workFormats: vacancies.workFormats,
           publishedAt: vacancies.publishedAt,
           sourceCreatedAt: vacancies.sourceCreatedAt,
           lastChangedAt: vacancies.lastChangedAt,
@@ -52,6 +57,7 @@ export class VacanciesService {
       items: items.map((item) => ({
         ...item,
         status: getVacancyStatus(item, now),
+        novelty: getVacancyNovelty(item),
       })),
       total: totalRows[0]?.total ?? 0,
       page,

@@ -14,6 +14,7 @@ const vacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
+  workFormats: ['REMOTE', 'HYBRID'],
   publishedAt: '2026-12-14T10:00:00.000Z',
   sourceCreatedAt: '2026-12-01T10:00:00.000Z',
   lastChangedAt: '2026-12-15T10:00:00.000Z',
@@ -24,6 +25,7 @@ const vacancy: Vacancy = {
   createdAt: '2026-12-15T10:00:00.000Z',
   updatedAt: '2026-12-15T10:00:00.000Z',
   status: 'old',
+  novelty: 'M',
 };
 
 const result: SearchPageResult = {

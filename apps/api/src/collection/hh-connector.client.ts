@@ -14,6 +14,7 @@ const vacancyCardSchema = z.object({
   employerName: z.string().nullable(),
   salaryText: z.string().nullable(),
   location: z.string().nullable(),
+  workFormats: z.array(z.string()).nullable(),
   publishedAt: nullableIsoDateTime,
   createdAt: nullableIsoDateTime,
   lastChangedAt: nullableIsoDateTime,

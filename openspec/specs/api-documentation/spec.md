@@ -45,11 +45,15 @@ OpenAPI-документ SHALL включать каждый действующ�
 - **THEN** проверка проекта выявляет отсутствие или несоответствие соответствующего описания OpenAPI до завершения изменения
 
 ### Requirement: Документирование полей карточки вакансии
-OpenAPI-схема ответа `GET /api/v1/vacancies` SHALL включать поля `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount` и `status`, SHALL описывать `title` как nullable и SHALL описывать `status` как обязательное поле со значениями `c5min`, `c1h`, `c24h`, `u5min`, `u1h`, `u24h`, `old`, `unknown`. Документ MUST NOT описывать `sourceData` как поле ответа каталога. Ограничения полей MUST соответствовать фактическому ответу Collector API.
+OpenAPI-схема ответа `GET /api/v1/vacancies` SHALL включать поля `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount`, `workFormats`, `novelty` и `status`, SHALL описывать `title` как nullable и SHALL описывать `status` как обязательное поле со значениями `c5min`, `c1h`, `c24h`, `u5min`, `u1h`, `u24h`, `old`, `unknown`. Документ SHALL описывать `workFormats` как массив строк или `null`, допускающий неизвестные строковые коды, а `novelty` — как поле со значениями `H`, `D`, `W`, `M` или `null`. Эта же схема вакансии используется для элементов `POST /api/v1/search`. Документ MUST NOT описывать `sourceData` как поле ответа каталога. Ограничения полей MUST соответствовать фактическому ответу Collector API.
 
 #### Scenario: Расширенная схема каталога
 - **WHEN** клиент получает `/docs-json`
-- **THEN** схема элемента `items` у `GET /api/v1/vacancies` содержит `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount` и `status`
+- **THEN** схема элемента `items` у `GET /api/v1/vacancies` содержит `publishedAt`, `sourceCreatedAt`, `lastChangedAt`, `responsesCount`, `totalResponsesCount`, `workFormats`, `novelty` и `status`
+
+#### Scenario: Схема форматов и новизны
+- **WHEN** разработчик смотрит схему ответа `GET /api/v1/vacancies`
+- **THEN** `workFormats` описано как массив строк или `null` без ограничения известными кодами, а `novelty` — как поле со значениями `H`, `D`, `W` и `M`, допускающее `null`
 
 #### Scenario: Схема статуса каталога
 - **WHEN** разработчик смотрит схему ответа `GET /api/v1/vacancies`

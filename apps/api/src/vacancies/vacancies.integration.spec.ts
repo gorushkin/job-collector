@@ -197,6 +197,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       publishedAt: new Date('2026-05-01T00:00:00.000Z'),
       sourceCreatedAt: new Date('2026-04-01T00:00:00.000Z'),
       lastChangedAt: new Date('2026-05-02T00:00:00.000Z'),
+      workFormats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
       responsesCount: 14,
       totalResponsesCount: 302,
       sourceData: { vacancyId: 123, nested: { ok: true } },
@@ -211,11 +212,50 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       publishedAt: '2026-05-01T00:00:00.000Z',
       sourceCreatedAt: '2026-04-01T00:00:00.000Z',
       lastChangedAt: '2026-05-02T00:00:00.000Z',
+      workFormats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
       responsesCount: 14,
       totalResponsesCount: 302,
+      novelty: 'W',
     });
     expect(item.status).toBe('old');
     expect(item).not.toHaveProperty('sourceData');
+  });
+
+  it('computes novelty from publishedAt and lastChangedAt', async () => {
+    const publishedAt = new Date('2026-06-01T00:00:00.000Z');
+    const minute = 60_000;
+    const hour = 60 * minute;
+    const day = 24 * hour;
+    const cases = [
+      { title: 'Under hour', difference: hour - minute, expected: 'H' },
+      { title: 'Exactly hour', difference: hour, expected: 'D' },
+      { title: 'Under day', difference: day - minute, expected: 'D' },
+      { title: 'Exactly day', difference: day, expected: 'W' },
+      { title: 'Under week', difference: 6 * day, expected: 'W' },
+      { title: 'Exactly week', difference: 7 * day, expected: 'M' },
+      { title: 'Under month', difference: 29 * day, expected: 'M' },
+      { title: 'Exactly month', difference: 30 * day, expected: null },
+      { title: 'No change date', difference: null, expected: null },
+    ];
+
+    await db.insert(vacancies).values(cases.map(({ title, difference }) => values({
+      title,
+      publishedAt,
+      lastChangedAt: difference === null
+        ? null
+        : new Date(publishedAt.getTime() + difference),
+    })));
+
+    const response = await api().get('/api/v1/vacancies?limit=100').expect(200);
+    expect(vacancyPageResponseSchema.safeParse(response.body).success).toBe(true);
+
+    const novelties = Object.fromEntries(
+      (response.body.items as Array<{ title: string; novelty: string | null }>)
+        .map((item) => [item.title, item.novelty]),
+    );
+    expect(novelties).toEqual(
+      Object.fromEntries(cases.map(({ title, expected }) => [title, expected])),
+    );
   });
 
   it('computes status from created and changed dates relative to the request', async () => {

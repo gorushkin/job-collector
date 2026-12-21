@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
@@ -43,6 +43,7 @@ const exampleVacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
+  workFormats: ['ON_SITE', 'REMOTE'],
   publishedAt: iso(2026, 11, 14, 10, 0),
   sourceCreatedAt: iso(2026, 11, 1, 10, 0),
   lastChangedAt: iso(2026, 11, 13, 9, 30),
@@ -53,6 +54,7 @@ const exampleVacancy: Vacancy = {
   createdAt: iso(2026, 11, 15, 10, 30),
   updatedAt: iso(2026, 11, 15, 10, 0),
   status: 'old',
+  novelty: null,
 };
 
 function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
@@ -71,17 +73,16 @@ function pageResponse(overrides: Partial<VacancyPage> = {}): VacancyPage {
 
 const statusCases: Array<{
   status: VacancyStatus;
-  label: string;
   tone: string | null;
 }> = [
-  { status: 'c5min', label: 'Новая', tone: 'new-strong' },
-  { status: 'c1h', label: 'Новая', tone: 'new-medium' },
-  { status: 'c24h', label: 'Новая', tone: 'new-light' },
-  { status: 'u5min', label: 'Обновлённая', tone: 'updated-strong' },
-  { status: 'u1h', label: 'Обновлённая', tone: 'updated-medium' },
-  { status: 'u24h', label: 'Обновлённая', tone: 'updated-light' },
-  { status: 'old', label: '—', tone: null },
-  { status: 'unknown', label: '—', tone: null },
+  { status: 'c5min', tone: 'new-strong' },
+  { status: 'c1h', tone: 'new-medium' },
+  { status: 'c24h', tone: 'new-light' },
+  { status: 'u5min', tone: 'updated-strong' },
+  { status: 'u1h', tone: 'updated-medium' },
+  { status: 'u24h', tone: 'updated-light' },
+  { status: 'old', tone: null },
+  { status: 'unknown', tone: null },
 ];
 
 describe('vacancy catalog page', () => {
@@ -97,23 +98,26 @@ describe('vacancy catalog page', () => {
     const link = await screen.findByRole('link', { name: exampleTitle });
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
     expect(link).toHaveAttribute('target', '_blank');
-    expect(screen.getByRole('columnheader', { name: 'Опубликовано' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Дата' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Новизна' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Прошло' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Название' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Работодатель' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Локация' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Формат' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Отклики' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Всего откликов' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Создано' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Изменено' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Статус' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Опубликовано',
-      'Статус',
+      'Дата',
+      'Новизна',
       'Прошло',
       'Название',
       'Работодатель',
       'Локация',
+      'Формат',
       'Отклики',
       'Всего откликов',
       'Создано',
@@ -126,6 +130,7 @@ describe('vacancy catalog page', () => {
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
     expect(screen.getByText('Москва')).toBeInTheDocument();
+    expect(screen.getByText('REMOTE')).toBeInTheDocument();
     expect(screen.getByText('14/12/26')).toBeInTheDocument();
     expect(screen.getByText('01/12/26')).toBeInTheDocument();
     expect(screen.getByText('13/12/26')).toBeInTheDocument();
@@ -149,7 +154,7 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    expect(screen.getAllByText('—')).toHaveLength(2);
   });
 
   it('shows absence markers for new nullable fields and a fallback for an empty title', async () => {
@@ -169,7 +174,7 @@ describe('vacancy catalog page', () => {
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
     expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
-    expect(screen.getAllByText('—')).toHaveLength(6);
+    expect(screen.getAllByText('—')).toHaveLength(5);
   });
 
   it('shows absence markers for missing connector dates without falling back to Job Collector time', async () => {
@@ -185,12 +190,12 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     await screen.findByRole('link', { name: exampleTitle });
 
-    expect(screen.getAllByText('—')).toHaveLength(5);
+    expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
       .not.toBeInTheDocument();
   });
 
-  it('shows status labels from the API and does not recalculate them from dates', async () => {
+  it('uses status only for row tone and does not show a status column', async () => {
     const items = statusCases.map(({ status }, index) => vacancy({
       id: `00000000-0000-4000-8000-00000000000${index}`,
       externalId: `external-${index}`,
@@ -205,11 +210,13 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     expect(await screen.findByRole('link', { name: 'Vacancy 0' })).toBeInTheDocument();
 
-    for (const [index, { label, tone }] of statusCases.entries()) {
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Новая')).not.toBeInTheDocument();
+    expect(screen.queryByText('Обновлённая')).not.toBeInTheDocument();
+
+    for (const [index, { tone }] of statusCases.entries()) {
       const row = screen.getByRole('link', { name: `Vacancy ${index}` }).closest('tr');
       expect(row).not.toBeNull();
-      const cells = within(row!).getAllByRole('cell');
-      expect(cells[1]).toHaveTextContent(label);
       if (tone === null) {
         expect(row).not.toHaveAttribute('data-vacancy-tone');
       } else {

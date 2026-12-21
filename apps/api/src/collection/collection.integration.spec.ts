@@ -96,6 +96,7 @@ function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
     employerName: 'Example',
     salaryText: null,
     location: null,
+    workFormats: null,
     publishedAt: null,
     createdAt: null,
     lastChangedAt: null,
@@ -265,6 +266,7 @@ describe('manual collection runs with PostgreSQL', () => {
       publishedAt: '2026-12-14T10:00:00.000Z',
       createdAt: '2026-12-01T10:00:00.000Z',
       lastChangedAt: '2026-12-15T10:00:00.000Z',
+      workFormats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
       responsesCount: 14,
       totalResponsesCount: 302,
       sourceData,
@@ -281,13 +283,14 @@ describe('manual collection runs with PostgreSQL', () => {
     });
     const saved = await pool.query(
       `SELECT title, employer_name, published_at, source_created_at, last_changed_at,
-              responses_count, total_responses_count, source_data
+              work_formats, responses_count, total_responses_count, source_data
        FROM vacancies WHERE external_id = $1`,
       [id],
     );
     expect(saved.rows[0]).toMatchObject({
       title: null,
       employer_name: null,
+      work_formats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
       responses_count: 14,
       total_responses_count: 302,
       source_data: sourceData,
@@ -450,6 +453,83 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(new Date(after.rows[0].updated_at).getTime())
       .toBe(new Date(before.rows[0].updated_at).getTime());
     expect(after.rows[0].source_data).toEqual({ version: 1 });
+  });
+
+  it('counts a workFormats-only change as an update', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { workFormats: ['REMOTE'] })], false),
+    );
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    const before = await pool.query(
+      'SELECT updated_at, work_formats FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    await delay(20);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, {
+        workFormats: ['HYBRID', 'REMOTE', 'NEW_FORMAT'],
+      })], false),
+    );
+    const second = await startRun(search.id);
+    const finished = await waitForRun(search.id, second.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 1,
+      unchangedCount: 0,
+    });
+    const after = await pool.query(
+      'SELECT updated_at, work_formats FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(after.rows[0].updated_at).getTime())
+      .toBeGreaterThan(new Date(before.rows[0].updated_at).getTime());
+    expect(after.rows[0].work_formats).toEqual(['HYBRID', 'REMOTE', 'NEW_FORMAT']);
+  });
+
+  it('does not count a workFormats reorder as an update', async () => {
+    const id = newExternalId();
+    const search = await createSearch();
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { workFormats: ['REMOTE', 'HYBRID'] })], false),
+    );
+    const first = await startRun(search.id);
+    await waitForRun(search.id, first.id as string);
+
+    const before = await pool.query(
+      'SELECT updated_at FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    await delay(20);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { workFormats: ['HYBRID', 'REMOTE'] })], false),
+    );
+    const second = await startRun(search.id);
+    const finished = await waitForRun(search.id, second.id as string);
+
+    expect(finished).toMatchObject({
+      status: 'success',
+      fetchedCount: 1,
+      insertedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 1,
+    });
+    const after = await pool.query(
+      'SELECT updated_at FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(after.rows[0].updated_at).getTime())
+      .toBe(new Date(before.rows[0].updated_at).getTime());
   });
 
   it('counts unchanged and updated vacancies on repeated runs and returns the latest lastRun', async () => {

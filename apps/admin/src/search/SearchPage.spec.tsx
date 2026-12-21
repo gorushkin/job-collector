@@ -40,6 +40,7 @@ const exampleVacancy: Vacancy = {
   employerName: 'Acme',
   salaryText: '100 000 ₽',
   location: 'Москва',
+  workFormats: ['HYBRID', 'ON_SITE'],
   publishedAt: iso(2026, 11, 14, 10, 0),
   sourceCreatedAt: iso(2026, 11, 1, 10, 0),
   lastChangedAt: iso(2026, 11, 15, 10, 0),
@@ -50,6 +51,7 @@ const exampleVacancy: Vacancy = {
   createdAt: iso(2026, 11, 16, 10, 30),
   updatedAt: iso(2026, 11, 16, 10, 0),
   status: 'old',
+  novelty: 'W',
 };
 
 function vacancy(overrides: Partial<Vacancy> = {}): Vacancy {
@@ -102,17 +104,20 @@ describe('interactive search page', () => {
     });
     expect(screen.getByRole('heading', { name: 'Поиск вакансий' })).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
-      'Опубликовано',
-      'Статус',
+      'Дата',
+      'Новизна',
       'Прошло',
       'Название',
       'Работодатель',
       'Локация',
+      'Формат',
       'Отклики',
       'Всего откликов',
       'Создано',
       'Изменено',
     ]);
+    expect(screen.getAllByText('HYBRID')).toHaveLength(2);
+    expect(screen.getAllByText('W')).toHaveLength(2);
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('link').map((link) => link.textContent)).toEqual([
       'First result',
@@ -128,7 +133,7 @@ describe('interactive search page', () => {
     expect(screen.queryByText(/Всего вакансий/)).not.toBeInTheDocument();
   });
 
-  it('shows the vacancy status returned by the API', async () => {
+  it('uses status only for row tone and does not show a status column', async () => {
     server.use(http.post('/api/v1/search', () => HttpResponse.json(searchResult({
       items: [vacancy({ status: 'c5min' })],
     }))));
@@ -136,8 +141,8 @@ describe('interactive search page', () => {
     renderApp(['/search?text=React']);
     expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
 
-    expect(screen.getByRole('columnheader', { name: 'Статус' })).toBeInTheDocument();
-    expect(screen.getByText('Новая')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Новая')).not.toBeInTheDocument();
     const row = screen.getByRole('link', { name: exampleTitle }).closest('tr');
     expect(row).toHaveAttribute('data-vacancy-tone', 'new-strong');
     expect(screen.queryByText('Создана < 5 мин')).not.toBeInTheDocument();
@@ -324,11 +329,13 @@ describe('interactive search page', () => {
           employerName: null,
           salaryText: null,
           location: null,
+          workFormats: null,
           publishedAt: null,
           sourceCreatedAt: null,
           lastChangedAt: null,
           responsesCount: null,
           totalResponsesCount: null,
+          novelty: null,
         })],
       }))),
       http.get('/api/v1/vacancies/:id', () => {

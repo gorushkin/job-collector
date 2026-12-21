@@ -7,11 +7,15 @@ import {
 } from '../collection/hh-connector.client.js';
 import { DatabaseService } from '../db/database.service.js';
 import type { Vacancy } from '../db/schema.js';
+import { getVacancyNovelty, type VacancyNovelty } from '../vacancies/vacancy-novelty.js';
 import { getVacancyStatus, type VacancyStatus } from '../vacancies/vacancy-status.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import type { InteractiveSearchRequest } from './interactive-search.validation.js';
 
-export type InteractiveSearchVacancy = Omit<Vacancy, 'sourceData'> & { status: VacancyStatus };
+export type InteractiveSearchVacancy = Omit<Vacancy, 'sourceData'> & {
+  status: VacancyStatus;
+  novelty: VacancyNovelty | null;
+};
 
 export interface InteractiveSearchPage {
   items: InteractiveSearchVacancy[];
@@ -34,7 +38,11 @@ function uniqueCards(cards: VacancyCard[]): VacancyCard[] {
 
 function toSearchVacancy(vacancy: Vacancy, now: Date): InteractiveSearchVacancy {
   const { sourceData: _sourceData, ...rest } = vacancy;
-  return { ...rest, status: getVacancyStatus(rest, now) };
+  return {
+    ...rest,
+    status: getVacancyStatus(rest, now),
+    novelty: getVacancyNovelty(rest),
+  };
 }
 
 @Injectable()

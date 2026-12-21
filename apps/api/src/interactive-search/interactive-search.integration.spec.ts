@@ -83,6 +83,7 @@ function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
     employerName: 'Example',
     salaryText: null,
     location: null,
+    workFormats: null,
     publishedAt: null,
     createdAt: null,
     lastChangedAt: null,
@@ -196,6 +197,8 @@ describe('interactive search with PostgreSQL', () => {
       employerName: 'Example',
       salaryText: null,
       location: null,
+      workFormats: null,
+      novelty: null,
       publishedAt: null,
       sourceCreatedAt: null,
       lastChangedAt: null,
@@ -220,6 +223,61 @@ describe('interactive search with PostgreSQL', () => {
     expect(links.rows[0].count).toBe(0);
     const read = await api().get(`/api/v1/searches/${search.id}`).expect(200);
     expect(read.body).toMatchObject({ enabled: false, lastRun: null });
+  });
+
+  it('returns and stores workFormats and computes novelty', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(connectorPage([
+      card(id, {
+        workFormats: ['REMOTE', 'NEW_FORMAT'],
+        publishedAt: '2026-01-01T00:00:00.000Z',
+        lastChangedAt: '2026-01-04T00:00:00.000Z',
+      }),
+    ], false));
+
+    const response = await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    expect(interactiveSearchResponseSchema.safeParse(response.body).success).toBe(true);
+    expect(response.body.items[0]).toMatchObject({
+      externalId: id,
+      workFormats: ['REMOTE', 'NEW_FORMAT'],
+      novelty: 'W',
+    });
+    const saved = await pool.query(
+      'SELECT work_formats FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(saved.rows[0].work_formats).toEqual(['REMOTE', 'NEW_FORMAT']);
+  });
+
+  it('updates a vacancy when only workFormats changes', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { workFormats: ['REMOTE'] })], false),
+    );
+    await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const first = await pool.query(
+      'SELECT updated_at, work_formats FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    await delay(20);
+
+    fetchPage.mockResolvedValueOnce(
+      connectorPage([card(id, { workFormats: ['HYBRID', 'REMOTE'] })], false),
+    );
+    await api().post('/api/v1/search')
+      .send({ filters: { text: 'TypeScript' } }).expect(200);
+
+    const second = await pool.query(
+      'SELECT updated_at, work_formats FROM vacancies WHERE external_id = $1',
+      [id],
+    );
+    expect(new Date(second.rows[0].updated_at).getTime())
+      .toBeGreaterThan(new Date(first.rows[0].updated_at).getTime());
+    expect(second.rows[0].work_formats).toEqual(['HYBRID', 'REMOTE']);
   });
 
   it('computes status for returned vacancies relative to the request time', async () => {

@@ -27,6 +27,7 @@ function normalizedCardValues(card: VacancyCard) {
     employerName: card.employerName,
     salaryText: card.salaryText,
     location: card.location,
+    workFormats: card.workFormats,
     publishedAt: toDate(card.publishedAt),
     sourceCreatedAt: toDate(card.createdAt),
     lastChangedAt: toDate(card.lastChangedAt),
@@ -41,6 +42,18 @@ function sameInstant(left: Date | null, right: Date | null): boolean {
     : right !== null && left.getTime() === right.getTime();
 }
 
+function sameStringSet(left: string[] | null, right: string[] | null): boolean {
+  if (left === null || right === null) {
+    return left === right;
+  }
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  if (leftSet.size !== rightSet.size) {
+    return false;
+  }
+  return [...leftSet].every((value) => rightSet.has(value));
+}
+
 function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
   const fields = normalizedCardValues(card);
   return vacancy.title !== fields.title
@@ -48,6 +61,7 @@ function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
     || vacancy.employerName !== fields.employerName
     || vacancy.salaryText !== fields.salaryText
     || vacancy.location !== fields.location
+    || !sameStringSet(vacancy.workFormats, fields.workFormats)
     || !sameInstant(vacancy.publishedAt, fields.publishedAt)
     || !sameInstant(vacancy.sourceCreatedAt, fields.sourceCreatedAt)
     || !sameInstant(vacancy.lastChangedAt, fields.lastChangedAt)

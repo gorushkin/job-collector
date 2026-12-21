@@ -35,6 +35,7 @@ const vacancyStatuses = [
   'old',
   'unknown',
 ];
+const vacancyNovelties = ['H', 'D', 'W', 'M'];
 
 class TestModule {}
 
@@ -223,9 +224,9 @@ describe('OpenAPI operations', () => {
     expect(catalogPage.properties.items.items.required).toEqual(
       expect.arrayContaining([
         'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
-        'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
+        'salaryText', 'location', 'workFormats', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
         'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
-        'createdAt', 'updatedAt', 'status',
+        'createdAt', 'updatedAt', 'status', 'novelty',
       ]),
     );
     expect(catalogPage.properties.items.items.properties.title.nullable).toBe(true);
@@ -235,6 +236,13 @@ describe('OpenAPI operations', () => {
     expect(catalogPage.properties.items.items.properties.responsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.totalResponsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(catalogPage.properties.items.items.properties.workFormats).toMatchObject({
+      type: 'array',
+      nullable: true,
+      items: { type: 'string' },
+    });
+    expect(catalogPage.properties.items.items.properties.novelty.enum).toEqual(vacancyNovelties);
+    expect(catalogPage.properties.items.items.properties.novelty.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.status.enum).toEqual(vacancyStatuses);
     expect(catalogPage.properties.items.items.properties.status.nullable).toBeUndefined();
     expect(catalogPage.properties.items.items.properties.employerName.type).toBe('string');
@@ -266,11 +274,18 @@ describe('OpenAPI operations', () => {
     expect(interactivePage.properties.items.type).toBe('array');
     expect(interactivePage.properties.items.items.required).toEqual(expect.arrayContaining([
       'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
-      'salaryText', 'location', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
+      'salaryText', 'location', 'workFormats', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
       'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
-      'createdAt', 'updatedAt', 'status',
+      'createdAt', 'updatedAt', 'status', 'novelty',
     ]));
     expect(interactivePage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(interactivePage.properties.items.items.properties.workFormats).toMatchObject({
+      type: 'array',
+      nullable: true,
+      items: { type: 'string' },
+    });
+    expect(interactivePage.properties.items.items.properties.novelty.enum).toEqual(vacancyNovelties);
+    expect(interactivePage.properties.items.items.properties.novelty.nullable).toBe(true);
     expect(interactivePage.properties.items.items.properties.status.enum).toEqual(vacancyStatuses);
     expect(interactivePage.properties.items.items.properties.status.nullable).toBeUndefined();
     expect(interactivePage.properties.items.items.properties.title.nullable).toBe(true);

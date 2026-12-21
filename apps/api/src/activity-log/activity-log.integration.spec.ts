@@ -125,6 +125,7 @@ function card(id: string, overrides: Partial<VacancyCard> = {}): VacancyCard {
     employerName: 'Example',
     salaryText: null,
     location: null,
+    workFormats: null,
     publishedAt: null,
     createdAt: null,
     lastChangedAt: null,
