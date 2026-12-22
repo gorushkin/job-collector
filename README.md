@@ -78,6 +78,7 @@ Production разворачивается из GitHub Actions при каждо�
 | Variable | `COLLECTOR_SCHEDULER_TICK_SECONDS` | Необязательный положительный период тика планировщика в секундах; по умолчанию `60` |
 | Variable | `COLLECTOR_LOG_MODE` | Необязательный режим журнала событий: `basic` или `full`; по умолчанию `basic` |
 | Variable | `COLLECTOR_LOG_MAX_ENTRIES` | Необязательный положительный лимит записей журнала; по умолчанию `500` |
+| Variable | `COLLECTOR_LOG_LEVEL` | Необязательный уровень stdout-логов: `error`, `warn`, `info`, `debug` или `verbose`; по умолчанию `info` |
 | Secret | `SSH_PRIVATE_KEY` | Приватный ключ SSH для указанного пользователя |
 | Secret | `POSTGRES_PASSWORD` | Пароль PostgreSQL; лучше URL-безопасное значение вроде `openssl rand -hex 24` |
 | Secret | `ADMIN_API_KEY` | Рабочий ключ Collector API; отдельный случайный ключ, например `openssl rand -base64 32` |
@@ -166,6 +167,32 @@ Collector API публикует изменения каталога вакан�
 - Если NATS временно недоступен, Collector продолжает собирать вакансии: события накапливаются в outbox и публикуются после восстановления. Collector API не запускается без корректного `NATS_URL`.
 
 В локальной разработке NATS поднимается командой `make dev-nats-up` (или `docker compose --env-file .env.dev -f compose.dev.yaml up -d --wait nats`) и доступен по `nats://localhost:4222`. В production NATS работает сервисом `nats` с томом `nats_data` и доступен внутри Docker-сетей по `nats://nats:4222`. Для проверки публикации в тестах запустите NATS и выполните `pnpm --filter api test:stream`.
+
+## Логи Collector API
+
+Collector API пишет stdout-логи контейнера одной строкой — структурированным JSON-объектом. В записи есть `level`, `timestamp`, `message` и `context`; записи приложения дополнительно содержат событие `event` и его поля. Stacktrace ошибки находится в поле `error` той же записи. Потоки `stdout` и `stderr` объединяет `docker logs`; ошибки и `fatal` Nest пишет в `stderr`.
+
+Уровень задаётся переменной `COLLECTOR_LOG_LEVEL` со значениями `error`, `warn`, `info`, `debug` или `verbose`; по умолчанию — `info`. При некорректном значении Collector API не запускается. Успешные GET-запросы (включая опрос `/api/v1/logs`, статуса запуска и `/health`) пишутся на уровне `debug`, поэтому при штатном `info` они не шумят. Успешные изменяющие запросы пишутся на `log`, ответы `4xx` — на `warn`, `5xx` — на `error`.
+
+Логи в production смотрят у сервиса `job-collector`:
+
+```bash
+cd "$WORK_DIR/$APP_NAME"
+docker compose --env-file .env -f compose.prod.yaml logs -f --tail=200 job-collector
+```
+
+Основные события:
+
+- `http.request.completed` — завершение запроса к `/api/v1/*` или `/health`: `requestId`, `method`, `path` без query, `statusCode`, `durationMs` и безопасная сводка ответа (число элементов, пагинация, `runId`/`searchId`, `errorCode`, счётчики журнала/статистики/диагностики). Тела, заголовки, API-ключ, фильтры и query string не логируются.
+- `hh_connector.request.completed` и `hh_connector.request.failed` — исходящий запрос в HH Connector: `endpoint`, `page`, длительность, число карточек/проблем, `summaryCount`/`historyCount` для диагностики или `errorCode`. URL с параметрами поиска и фильтры не попадают в лог.
+- `collection.run.started` и `collection.run.finished` — запуск сбора с триггером, статусом, счётчиками, числом страниц, длительностью и `errorCode`; `collection.issue` — проблемы коннектора с кодом, полем и номером страницы, без `pageUrl`.
+- `outbox.events_queued` — сколько событий `vacancy.discovered` и `vacancy.updated` добавлено в `vacancy_outbox` после успешного коммита; при отсутствии изменений или откате записи нет. `outbox.events_published` — сколько событий опубликовано за проход, длительность и состояние хвоста outbox (`outboxDepth`, `oldestOutboxAgeMs`); при ошибке — `outbox.publish.failed` с состоянием очереди и ошибкой, после восстановления — `outbox.publish.recovered`.
+- `nats.connected`, `nats.disconnected`, `nats.reconnecting`, `nats.reconnected`, `nats.closed` — жизненный цикл соединения с NATS; ошибки сервера и slow consumer пишутся на `warn`. Пинги и обновления кластера не логируются.
+- `collection.scheduler.failed` и `collection.scheduler.recovered` — ошибки периодических проверок и запусков по расписанию. Первый сбой пишется сразу, повторы подавляются на 5 минут с полем `suppressedCount`; успешная операция пишет одно восстановление.
+
+Для связи записей используются `requestId` HTTP-запроса, а у фонового сбора — `runId` и `searchId`. Ручной запуск сохраняет `requestId` запроса-инициатора. Payload событий, снимки вакансий, `sourceData`, тела запросов и ответов, содержимое фильтров, API-ключи и заголовок `Authorization` в stdout-логи не попадают.
+
+Это не журнал `/logs` из Collector Admin: журнал — in-memory буфер в процессе API, отдаваемый маршрутом `GET /api/v1/logs`; он не выводится в stdout и теряется при перезапуске. Stdout-логи, наоборот, являются логами контейнера и в приложении не хранятся; ротация и хранение остаются на стороне Docker.
 
 ## Журнал событий
 

@@ -57,6 +57,7 @@ describe('CollectionSchedulerService', () => {
   const listEnabledWithLastRun = vi.fn<() => Promise<SearchWithLastRun[]>>();
   const startScheduledRun = vi.fn<(searchId: string) => Promise<CollectionRun | null>>();
   let loggerError: ReturnType<typeof vi.spyOn>;
+  let loggerLog: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -64,6 +65,7 @@ describe('CollectionSchedulerService', () => {
     listEnabledWithLastRun.mockReset().mockResolvedValue([]);
     startScheduledRun.mockReset().mockResolvedValue(null);
     loggerError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    loggerLog = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const searchesService = { listEnabledWithLastRun } as unknown as SearchesService;
     const collectionService = { startScheduledRun } as unknown as CollectionService;
     const configService = {
@@ -198,6 +200,33 @@ describe('CollectionSchedulerService', () => {
 
       expect(listEnabledWithLastRun).toHaveBeenCalledTimes(2);
       expect(loggerError).toHaveBeenCalled();
+    });
+
+    it('suppresses repeated tick failures and logs one recovery', async () => {
+      listEnabledWithLastRun.mockRejectedValue(new Error('database unavailable'));
+
+      await scheduler.runTick();
+      vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+      await scheduler.runTick();
+      expect(loggerError).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(new Date(NOW.getTime() + 5 * 60_000));
+      await scheduler.runTick();
+      expect(loggerError).toHaveBeenCalledTimes(2);
+      expect(loggerError.mock.calls[1]?.[2]).toMatchObject({
+        event: 'collection.scheduler.failed',
+        suppressedCount: 1,
+      });
+
+      listEnabledWithLastRun.mockResolvedValue([]);
+      await scheduler.runTick();
+      expect(loggerLog).toHaveBeenCalledWith(
+        'Scheduled collection recovered',
+        expect.objectContaining({
+          event: 'collection.scheduler.recovered',
+          suppressedCount: 1,
+        }),
+      );
     });
   });
 

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { Module, type INestApplication } from '@nestjs/common';
+import { Logger, Module, type INestApplication } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
 import request from 'supertest';
@@ -16,6 +16,7 @@ import {
 import { DatabaseService } from '../db/database.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { vacancyEventSchema } from '../events/vacancy-event.js';
+import { createHttpRequestLoggingMiddleware } from '../logging/http-request-logging.middleware.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import { VacanciesController } from '../vacancies/vacancies.controller.js';
@@ -140,6 +141,7 @@ beforeAll(async () => {
   await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
   await pool.query('DELETE FROM vacancies WHERE external_id LIKE $1', [`${TEST_VACANCY_PREFIX}%`]);
   app = await NestFactory.create(InteractiveSearchTestModule, { logger: false });
+  app.use(createHttpRequestLoggingMiddleware());
   await app.init();
   server = app.getHttpServer();
 });
@@ -313,6 +315,38 @@ describe('interactive search with PostgreSQL', () => {
       type: 'vacancy.updated',
       vacancy: { externalId: id, title: 'Updated' },
     });
+  });
+
+  it('logs queued outbox counts with the requestId of the interactive search', async () => {
+    const id = newExternalId();
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id)], false));
+    const logInfo = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    try {
+      await api().post('/api/v1/search')
+        .send({ filters: { text: 'TypeScript' } })
+        .expect(200);
+
+      const params = logInfo.mock.calls
+        .map((call) => call[1] as Record<string, unknown>);
+      const requestLog = params.find((entry) => (
+        entry?.event === 'http.request.completed'
+        && entry.method === 'POST'
+        && entry.path === '/api/v1/search'
+      ));
+      const queued = params.find((entry) => entry?.event === 'outbox.events_queued');
+      expect(requestLog).toMatchObject({ statusCode: 200, itemsCount: 1 });
+      expect(queued).toMatchObject({
+        source: 'interactive_search',
+        discovered: 1,
+        updated: 0,
+        queued: 1,
+      });
+      expect(queued?.requestId).toEqual(expect.any(String));
+      expect(queued?.requestId).toBe(requestLog?.requestId);
+    } finally {
+      logInfo.mockRestore();
+    }
   });
 
   it('updates a vacancy when only workFormats changes', async () => {

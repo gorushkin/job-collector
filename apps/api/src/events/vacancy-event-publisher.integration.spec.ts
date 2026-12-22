@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { like } from 'drizzle-orm';
 import { connect, type NatsConnection } from '@nats-io/transport-node';
@@ -159,6 +160,27 @@ describe('vacancy event stream with NATS JetStream', () => {
     expect(info.config.max_bytes).toBe(VACANCY_EVENT_STREAM_MAX_BYTES);
   });
 
+  it('logs the NATS connection lifecycle', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const lifecycleBroker = new VacancyEventBroker(config);
+
+    try {
+      await lifecycleBroker.ensureReady();
+      await lifecycleBroker.close();
+
+      const events = log.mock.calls
+        .map((call) => call[1] as Record<string, unknown>)
+        .filter((params) => typeof params?.event === 'string'
+          && params.event.startsWith('nats.'));
+      expect(events).toEqual(expect.arrayContaining([
+        expect.objectContaining({ event: 'nats.connected' }),
+        expect.objectContaining({ event: 'nats.closed' }),
+      ]));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('publishes an outbox event with its eventId as Nats-Msg-Id and deletes the row', async () => {
     const vacancy = await insertVacancy();
     const event = await queueEvent(vacancy, 'vacancy.discovered');
@@ -171,6 +193,58 @@ describe('vacancy event stream with NATS JetStream', () => {
     expect(messages[0].subject).toBe('vacancy.discovered');
     expect(messages[0].headers?.get('Nats-Msg-Id')).toBe(event.eventId);
     expect(messages[0].json()).toEqual(event);
+  });
+
+  it('logs a published pass with counts and the remaining outbox state', async () => {
+    const vacancy = await insertVacancy();
+    await queueEvent(vacancy, 'vacancy.discovered');
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    try {
+      await expect(publisher.publishPending()).resolves.toBe(1);
+
+      const publishedLogs = log.mock.calls
+        .map((call) => call[1] as Record<string, unknown>)
+        .filter((params) => params?.event === 'outbox.events_published');
+      expect(publishedLogs).toEqual([expect.objectContaining({
+        published: 1,
+        discovered: 1,
+        updated: 0,
+        durationMs: expect.any(Number),
+        outboxDepth: 0,
+        oldestOutboxAgeMs: null,
+      })]);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(`"title":"${vacancy.title}"`);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('logs a publish failure with the current outbox state and no event payload', async () => {
+    const vacancy = await insertVacancy();
+    await queueEvent(vacancy, 'vacancy.discovered');
+    const unavailableBroker = {
+      ensureReady: vi.fn().mockRejectedValue(new Error('NATS unavailable')),
+      publish: vi.fn(),
+      close: vi.fn(),
+    } as unknown as VacancyEventBroker;
+    const retryingPublisher = new VacancyEventPublisher(database, unavailableBroker);
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    try {
+      await expect(retryingPublisher.publishPending()).rejects.toThrow('NATS unavailable');
+
+      const failedLogs = logError.mock.calls
+        .map((call) => call[2] as Record<string, unknown>)
+        .filter((params) => params?.event === 'outbox.publish.failed');
+      expect(failedLogs).toEqual([expect.objectContaining({
+        outboxDepth: 1,
+        oldestOutboxAgeMs: expect.any(Number),
+      })]);
+      expect(JSON.stringify(logError.mock.calls)).not.toContain(`"title":"${vacancy.title}"`);
+    } finally {
+      logError.mockRestore();
+    }
   });
 
   it('keeps the row when publishing fails and publishes it after retry', async () => {

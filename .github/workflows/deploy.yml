@@ -128,6 +128,7 @@ jobs:
       COLLECTOR_SCHEDULER_TICK_SECONDS: ${{ vars.COLLECTOR_SCHEDULER_TICK_SECONDS }}
       COLLECTOR_LOG_MODE: ${{ vars.COLLECTOR_LOG_MODE }}
       COLLECTOR_LOG_MAX_ENTRIES: ${{ vars.COLLECTOR_LOG_MAX_ENTRIES }}
+      COLLECTOR_LOG_LEVEL: ${{ vars.COLLECTOR_LOG_LEVEL }}
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
       ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
@@ -176,6 +177,16 @@ jobs:
             [[ "$COLLECTOR_LOG_MAX_ENTRIES" =~ ^[1-9][0-9]*$ ]]
           fi
 
+          if [[ -n "$COLLECTOR_LOG_LEVEL" ]] \
+            && [[ "$COLLECTOR_LOG_LEVEL" != "error" ]] \
+            && [[ "$COLLECTOR_LOG_LEVEL" != "warn" ]] \
+            && [[ "$COLLECTOR_LOG_LEVEL" != "info" ]] \
+            && [[ "$COLLECTOR_LOG_LEVEL" != "debug" ]] \
+            && [[ "$COLLECTOR_LOG_LEVEL" != "verbose" ]]; then
+            echo "Invalid deployment setting: COLLECTOR_LOG_LEVEL" >&2
+            exit 1
+          fi
+
           for name in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD ADMIN_API_KEY HH_CONNECTOR_API_KEY HH_CONNECTOR_BASE_URL NATS_URL; do
             value=${!name}
             if [[ "$value" == *$'\n'* || "$value" == *"'"* ]]; then
@@ -206,6 +217,7 @@ jobs:
           COLLECTOR_SCHEDULER_TICK_SECONDS="${COLLECTOR_SCHEDULER_TICK_SECONDS:-60}"
           COLLECTOR_LOG_MODE="${COLLECTOR_LOG_MODE:-basic}"
           COLLECTOR_LOG_MAX_ENTRIES="${COLLECTOR_LOG_MAX_ENTRIES:-500}"
+          COLLECTOR_LOG_LEVEL="${COLLECTOR_LOG_LEVEL:-info}"
 
           encode() {
             node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$1"
@@ -227,6 +239,7 @@ jobs:
             printf "COLLECTOR_SCHEDULER_TICK_SECONDS='%s'\n" "$COLLECTOR_SCHEDULER_TICK_SECONDS"
             printf "COLLECTOR_LOG_MODE='%s'\n" "$COLLECTOR_LOG_MODE"
             printf "COLLECTOR_LOG_MAX_ENTRIES='%s'\n" "$COLLECTOR_LOG_MAX_ENTRIES"
+            printf "COLLECTOR_LOG_LEVEL='%s'\n" "$COLLECTOR_LOG_LEVEL"
           } > "$env_file"
           chmod 600 "$env_file"
 

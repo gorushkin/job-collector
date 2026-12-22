@@ -18,6 +18,8 @@ import {
   type CollectionRunTrigger,
 } from '../db/schema.js';
 import { insertVacancyEventOutbox } from '../events/vacancy-event-outbox.js';
+import { runWithLogContext } from '../logging/log-context.js';
+import { logEvent } from '../logging/log-event.js';
 import type { SearchFilters } from '../searches/search.validation.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
 import {
@@ -107,11 +109,24 @@ export class CollectionService implements OnModuleInit {
       }
 
       started = true;
-      void this.executeRun(start.run.id, searchId, start.filters, start.searchName)
+      logEvent(this.logger, 'log', 'Collection run started', 'collection.run.started', {
+        runId: start.run.id,
+        searchId,
+        trigger: start.run.trigger,
+      });
+
+      void runWithLogContext(
+        { runId: start.run.id, searchId },
+        () => this.executeRun(start.run.id, searchId, start.filters, start.searchName),
+      )
         .catch((error: unknown) => {
-          this.logger.error(
+          logEvent(
+            this.logger,
+            'error',
             `Collection run ${start.run.id} failed unexpectedly`,
-            error instanceof Error ? error.stack : String(error),
+            'collection.run.failed',
+            { runId: start.run.id, searchId },
+            error,
           );
         })
         .finally(() => {
@@ -154,7 +169,7 @@ export class CollectionService implements OnModuleInit {
         }
 
         const connectorPage = await this.connector.fetchPage(filters, page);
-        this.logIssues(runId, connectorPage);
+        this.logIssues(runId, page, connectorPage);
         const cards: VacancyCard[] = [];
         for (const card of connectorPage.items) {
           if (seenExternalIds.has(card.id)) {
@@ -164,7 +179,7 @@ export class CollectionService implements OnModuleInit {
           cards.push(card);
         }
 
-        await this.savePage(runId, searchId, cards);
+        await this.savePage(runId, searchId, cards, page);
         pagesSaved += 1;
 
         if (connectorPage.hasNextPage === null) {
@@ -189,31 +204,33 @@ export class CollectionService implements OnModuleInit {
       }
 
       const errorMessage = error instanceof HhConnectorError ? error.code : 'COLLECTION_FAILED';
-      if (!(error instanceof HhConnectorError)) {
-        this.logger.error(
-          `Collection run ${runId} failed while processing a page`,
-          error instanceof Error ? error.stack : String(error),
-        );
-      }
       await this.markFinished(
         runId,
         searchId,
         searchName,
         pagesSaved > 0 ? 'partial' : 'failed',
         errorMessage,
+        error instanceof HhConnectorError ? undefined : error,
       );
     }
   }
 
-  private logIssues(runId: string, page: ConnectorPage): void {
-    for (const issue of readConnectorIssues(page)) {
-      const message = `Collection run ${runId}: HH Connector issue ${issue.code} `
-        + `(${issue.severity}) field=${issue.field} page=${issue.pageUrl}`;
-      if (issue.severity === 'error') {
-        this.logger.error(message);
-      } else {
-        this.logger.warn(message);
-      }
+  private logIssues(runId: string, page: number, connectorPage: ConnectorPage): void {
+    const issues = readConnectorIssues(connectorPage);
+    for (const issue of issues) {
+      logEvent(
+        this.logger,
+        issue.severity === 'error' ? 'error' : 'warn',
+        `HH Connector issue ${issue.code}`,
+        'collection.issue',
+        {
+          runId,
+          code: issue.code,
+          severity: issue.severity,
+          field: issue.field,
+          page,
+        },
+      );
     }
   }
 
@@ -234,6 +251,7 @@ export class CollectionService implements OnModuleInit {
     searchName: string,
     status: TerminalRunStatus,
     error: string | null,
+    cause?: unknown,
   ): Promise<void> {
     const [run] = await this.database.db.update(collectionRuns).set({
       status,
@@ -246,6 +264,27 @@ export class CollectionService implements OnModuleInit {
     if (!run) {
       return;
     }
+    const finishedAt = run.finishedAt ?? new Date();
+    logEvent(
+      this.logger,
+      status === 'success' ? 'log' : status === 'partial' ? 'warn' : 'error',
+      `Collection run ${run.id} finished with status ${run.status}`,
+      'collection.run.finished',
+      {
+        runId: run.id,
+        searchId: run.searchId,
+        trigger: run.trigger,
+        status: run.status,
+        fetchedCount: run.fetchedCount,
+        insertedCount: run.insertedCount,
+        updatedCount: run.updatedCount,
+        unchangedCount: run.unchangedCount,
+        pagesFetched: run.pagesFetched,
+        durationMs: Math.max(0, finishedAt.getTime() - run.startedAt.getTime()),
+        errorCode: run.error,
+      },
+      cause,
+    );
     this.activityLog.record({
       type: 'run.finished',
       searchId,
@@ -260,11 +299,16 @@ export class CollectionService implements OnModuleInit {
     });
   }
 
-  private async savePage(runId: string, searchId: string, cards: VacancyCard[]): Promise<void> {
-    await this.database.db.transaction(async (tx) => {
+  private async savePage(
+    runId: string,
+    searchId: string,
+    cards: VacancyCard[],
+    page: number,
+  ): Promise<void> {
+    const eventCounts = await this.database.db.transaction(async (tx) => {
       const now = new Date();
       const saved = await upsertVacancyCards(tx, cards, now);
-      await insertVacancyEventOutbox(tx, saved.changes, now);
+      const counts = await insertVacancyEventOutbox(tx, saved.changes, now);
 
       for (const vacancy of saved.items) {
         await tx.insert(searchVacancies).values({
@@ -292,6 +336,18 @@ export class CollectionService implements OnModuleInit {
       if (updatedRun.length === 0) {
         throw new RunGoneError();
       }
+      return counts;
     });
+    if (eventCounts.queued > 0) {
+      logEvent(this.logger, 'log', 'Vacancy events queued', 'outbox.events_queued', {
+        source: 'collection',
+        runId,
+        searchId,
+        page,
+        discovered: eventCounts.discovered,
+        updated: eventCounts.updated,
+        queued: eventCounts.queued,
+      });
+    }
   }
 }

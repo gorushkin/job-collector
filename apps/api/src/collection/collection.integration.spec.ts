@@ -10,6 +10,7 @@ import { ActivityLogService } from '../activity-log/activity-log.service.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancyEventSchema } from '../events/vacancy-event.js';
+import { createHttpRequestLoggingMiddleware } from '../logging/http-request-logging.middleware.js';
 import { SearchesController } from '../searches/searches.controller.js';
 import { SearchesService } from '../searches/searches.service.js';
 import type { SearchFilters } from '../searches/search.validation.js';
@@ -159,6 +160,7 @@ beforeAll(async () => {
   await pool.query('DELETE FROM searches WHERE name LIKE $1', [`${TEST_SEARCH_PREFIX}%`]);
   await pool.query('DELETE FROM vacancies WHERE external_id LIKE $1', [`${TEST_VACANCY_PREFIX}%`]);
   app = await NestFactory.create(CollectionTestModule, { logger: false });
+  app.use(createHttpRequestLoggingMiddleware());
   await app.init();
   server = app.getHttpServer();
 });
@@ -335,10 +337,30 @@ describe('manual collection runs with PostgreSQL', () => {
       const finished = await waitForRun(search.id, started.id as string);
 
       expect(finished.status).toBe('success');
-      expect(logError).toHaveBeenCalledWith(expect.stringContaining('HH_FIELD_MISSING'));
-      expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('HH_NODE_MISSING'));
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringContaining('HH_FIELD_MISSING'),
+        expect.objectContaining({
+          event: 'collection.issue',
+          code: 'HH_FIELD_MISSING',
+          field: 'title',
+          page: 0,
+        }),
+      );
+      expect(logWarn).toHaveBeenCalledWith(
+        expect.stringContaining('HH_NODE_MISSING'),
+        expect.objectContaining({
+          event: 'collection.issue',
+          code: 'HH_NODE_MISSING',
+          field: 'employerName',
+          page: 0,
+        }),
+      );
       expect(logError.mock.calls.flat().join('\n'))
         .not.toContain('collection-integration-test-key');
+      expect(JSON.stringify([logError.mock.calls, logWarn.mock.calls]))
+        .not.toContain('pageUrl');
+      expect(JSON.stringify([logError.mock.calls, logWarn.mock.calls]))
+        .not.toContain('hh.ru/search');
     } finally {
       logError.mockRestore();
       logWarn.mockRestore();
@@ -483,10 +505,110 @@ describe('manual collection runs with PostgreSQL', () => {
     });
   });
 
+  it('logs run lifecycle, queued events and connector issues without card data or page URLs', async () => {
+    const id = newExternalId();
+    const vacancy = card(id, { title: `Private title ${id}` });
+    const issue = {
+      severity: 'error',
+      code: 'HH_FIELD_MISSING',
+      field: 'title',
+      pageUrl: 'https://hh.ru/search/vacancy?text=secret-query',
+    };
+    const logInfo = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const logWarn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    try {
+      const search = await createSearch();
+      fetchPage.mockResolvedValueOnce({
+        ...connectorPage([vacancy], false),
+        issues: [issue],
+      });
+      const started = await startRun(search.id);
+      await waitForRun(search.id, started.id as string);
+
+      const infoParams = logInfo.mock.calls.map((call) => call[1] as Record<string, unknown>);
+      const runRequestLog = infoParams.find((params) => (
+        params?.event === 'http.request.completed'
+        && params.method === 'POST'
+        && params.path === `/api/v1/searches/${search.id}/runs`
+      ));
+      expect(runRequestLog?.requestId).toEqual(expect.any(String));
+      expect(infoParams.find((params) => params?.event === 'collection.run.started'))
+        .toMatchObject({
+          runId: started.id,
+          searchId: search.id,
+          trigger: 'manual',
+          requestId: runRequestLog?.requestId,
+        });
+      expect(infoParams.find((params) => params?.event === 'collection.run.finished'))
+        .toMatchObject({
+          runId: started.id,
+          searchId: search.id,
+          status: 'success',
+          fetchedCount: 1,
+          insertedCount: 1,
+          updatedCount: 0,
+          unchangedCount: 0,
+          pagesFetched: 1,
+          errorCode: null,
+          requestId: runRequestLog?.requestId,
+        });
+      expect(infoParams.filter((params) => params?.event === 'outbox.events_queued'))
+        .toEqual([expect.objectContaining({
+          source: 'collection',
+          runId: started.id,
+          searchId: search.id,
+          page: 0,
+          discovered: 1,
+          updated: 0,
+          queued: 1,
+          requestId: runRequestLog?.requestId,
+        })]);
+
+      const errorParams = logError.mock.calls.map((call) => call[1] as Record<string, unknown>);
+      expect(errorParams.find((params) => params?.event === 'collection.issue'))
+        .toMatchObject({
+          runId: started.id,
+          code: 'HH_FIELD_MISSING',
+          severity: 'error',
+          field: 'title',
+          page: 0,
+        });
+      const allLogs = JSON.stringify([
+        logInfo.mock.calls,
+        logWarn.mock.calls,
+        logError.mock.calls,
+      ]);
+      expect(allLogs).not.toContain('pageUrl');
+      expect(allLogs).not.toContain('secret-query');
+      expect(allLogs).not.toContain(`Private title ${id}`);
+
+      fetchPage.mockResolvedValueOnce(connectorPage([vacancy], false));
+      const second = await startRun(search.id);
+      const finished = await waitForRun(search.id, second.id as string);
+      expect(finished).toMatchObject({
+        status: 'success',
+        insertedCount: 0,
+        updatedCount: 0,
+        unchangedCount: 1,
+      });
+      expect(logInfo.mock.calls
+        .map((call) => call[1] as Record<string, unknown>)
+        .filter((params) => params?.event === 'outbox.events_queued'))
+        .toHaveLength(1);
+    } finally {
+      logInfo.mockRestore();
+      logWarn.mockRestore();
+      logError.mockRestore();
+    }
+  });
+
   it('rolls back the vacancy change when writing an outbox event fails', async () => {
     const id = newExternalId();
     const search = await createSearch();
     const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const logInfo = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 
     await pool.query(`
       DROP TRIGGER IF EXISTS test_fail_vacancy_outbox ON vacancy_outbox;
@@ -522,10 +644,15 @@ describe('manual collection runs with PostgreSQL', () => {
         [id],
       );
       expect(vacancy.rows[0].count).toBe(0);
+      expect(logInfo.mock.calls
+        .map((call) => call[1] as Record<string, unknown>)
+        .filter((params) => params?.event === 'outbox.events_queued'))
+        .toHaveLength(0);
     } finally {
       await pool.query('DROP TRIGGER IF EXISTS test_fail_vacancy_outbox ON vacancy_outbox');
       await pool.query('DROP FUNCTION IF EXISTS test_fail_vacancy_outbox_fn()');
       logError.mockRestore();
+      logInfo.mockRestore();
     }
   });
 

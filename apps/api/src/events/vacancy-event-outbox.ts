@@ -15,6 +15,12 @@ export interface VacancyEventOutboxRow {
   createdAt: Date;
 }
 
+export interface VacancyEventOutboxCounts {
+  discovered: number;
+  updated: number;
+  queued: number;
+}
+
 export function buildVacancyEventOutboxRows(
   changes: VacancyUpsertChange[],
   occurredAt: Date,
@@ -44,9 +50,16 @@ export async function insertVacancyEventOutbox(
   tx: VacancyUpsertTransaction,
   changes: VacancyUpsertChange[],
   occurredAt: Date,
-): Promise<void> {
+): Promise<VacancyEventOutboxCounts> {
   const rows = buildVacancyEventOutboxRows(changes, occurredAt);
-  if (rows.length > 0) {
-    await tx.insert(vacancyOutbox).values(rows);
+  if (rows.length === 0) {
+    return { discovered: 0, updated: 0, queued: 0 };
   }
+  await tx.insert(vacancyOutbox).values(rows);
+  const discovered = rows.filter((row) => row.type === 'vacancy.discovered').length;
+  return {
+    discovered,
+    updated: rows.length - discovered,
+    queued: rows.length,
+  };
 }

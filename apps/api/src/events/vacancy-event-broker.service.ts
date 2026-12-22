@@ -12,6 +12,7 @@ import {
   type JetStreamManager,
 } from '@nats-io/jetstream';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { logEvent } from '../logging/log-event.js';
 import { VACANCY_EVENT_TYPES, type VacancyEvent } from './vacancy-event.js';
 
 export const VACANCY_EVENT_STREAM_NAME = 'VACANCIES';
@@ -99,10 +100,15 @@ export class VacancyEventBroker {
     }
     try {
       await connection.drain();
+      logEvent(this.logger, 'log', 'NATS connection closed', 'nats.closed');
     } catch (error) {
-      this.logger.warn(
+      logEvent(
+        this.logger,
+        'warn',
         'Failed to close NATS connection',
-        error instanceof Error ? error.message : String(error),
+        'nats.close_failed',
+        {},
+        error,
       );
     }
   }
@@ -133,7 +139,49 @@ export class VacancyEventBroker {
         this.connection = null;
         this.client = null;
         this.ready = null;
+        logEvent(this.logger, 'log', 'NATS connection closed', 'nats.closed');
       }
     });
+    void this.consumeStatuses(connection);
+    logEvent(
+      this.logger,
+      'log',
+      'Connected to NATS',
+      'nats.connected',
+      { stream: VACANCY_EVENT_STREAM_NAME },
+    );
+  }
+
+  private async consumeStatuses(connection: NatsConnection): Promise<void> {
+    try {
+      for await (const status of connection.status()) {
+        if (status.type === 'disconnect') {
+          logEvent(this.logger, 'warn', 'NATS disconnected', 'nats.disconnected', {
+            server: status.server,
+          });
+        } else if (status.type === 'reconnecting') {
+          logEvent(this.logger, 'warn', 'NATS reconnecting', 'nats.reconnecting');
+        } else if (status.type === 'reconnect') {
+          logEvent(this.logger, 'log', 'NATS reconnected', 'nats.reconnected', {
+            server: status.server,
+          });
+        } else if (status.type === 'error') {
+          logEvent(
+            this.logger,
+            'warn',
+            'NATS server error',
+            'nats.server_error',
+            {},
+            status.error,
+          );
+        } else if (status.type === 'slowConsumer') {
+          logEvent(this.logger, 'warn', 'NATS slow consumer', 'nats.slow_consumer', {
+            pending: status.pending,
+          });
+        }
+      }
+    } catch {
+      // NATS status notifications are best-effort diagnostics.
+    }
   }
 }

@@ -5,17 +5,18 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { RepeatedFailureLogger } from '../logging/repeated-failure-logger.js';
 import { SearchesService, type SearchWithLastRun } from '../searches/searches.service.js';
 import { CollectionService } from './collection.service.js';
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.stack ?? error.message : String(error);
-}
 
 @Injectable()
 export class CollectionSchedulerService
   implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(CollectionSchedulerService.name);
+  private readonly failures = new RepeatedFailureLogger(this.logger, {
+    failureEvent: 'collection.scheduler.failed',
+    recoveryEvent: 'collection.scheduler.recovered',
+  });
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
@@ -42,7 +43,12 @@ export class CollectionSchedulerService
     try {
       searches = await this.searchesService.listEnabledWithLastRun();
     } catch (error) {
-      this.logger.error('Failed to read searches for scheduled collection', describeError(error));
+      this.failures.reportFailure(
+        'tick',
+        'Failed to read searches for scheduled collection',
+        {},
+        error,
+      );
       return;
     }
 
@@ -52,13 +58,21 @@ export class CollectionSchedulerService
       }
       try {
         await this.collectionService.startScheduledRun(search.id);
+        this.failures.reportSuccess(
+          `start:${search.id}`,
+          'Scheduled collection recovered',
+          { searchId: search.id },
+        );
       } catch (error) {
-        this.logger.error(
+        this.failures.reportFailure(
+          `start:${search.id}`,
           `Failed to start scheduled collection for search ${search.id}`,
-          describeError(error),
+          { searchId: search.id },
+          error,
         );
       }
     }
+    this.failures.reportSuccess('tick', 'Scheduled collection recovered');
   }
 
   private shouldStart(search: SearchWithLastRun): boolean {
@@ -89,7 +103,12 @@ export class CollectionSchedulerService
     try {
       await this.runTick();
     } catch (error) {
-      this.logger.error('Scheduled collection tick failed', describeError(error));
+      this.failures.reportFailure(
+        'tick',
+        'Scheduled collection tick failed',
+        {},
+        error,
+      );
     } finally {
       if (!this.stopped) {
         this.scheduleNextCheck();

@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable } from '@nestjs/common';
+import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
 import {
   HhConnectorClient,
   HhConnectorError,
@@ -8,6 +8,7 @@ import {
 import { DatabaseService } from '../db/database.service.js';
 import type { Vacancy } from '../db/schema.js';
 import { insertVacancyEventOutbox } from '../events/vacancy-event-outbox.js';
+import { logEvent } from '../logging/log-event.js';
 import { getVacancyNovelty, type VacancyNovelty } from '../vacancies/vacancy-novelty.js';
 import { getVacancyStatus, type VacancyStatus } from '../vacancies/vacancy-status.js';
 import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
@@ -48,6 +49,8 @@ function toSearchVacancy(vacancy: Vacancy, now: Date): InteractiveSearchVacancy 
 
 @Injectable()
 export class InteractiveSearchService {
+  private readonly logger = new Logger(InteractiveSearchService.name);
+
   constructor(
     private readonly database: DatabaseService,
     private readonly connector: HhConnectorClient,
@@ -71,14 +74,25 @@ export class InteractiveSearchService {
 
     const cards = uniqueCards(connectorPage.items);
     const now = new Date();
-    const items = await this.database.db.transaction(async (tx) => {
+    const saved = await this.database.db.transaction(async (tx) => {
       const saved = await upsertVacancyCards(tx, cards, now);
-      await insertVacancyEventOutbox(tx, saved.changes, now);
-      return saved.items.map((vacancy) => toSearchVacancy(vacancy, now));
+      const eventCounts = await insertVacancyEventOutbox(tx, saved.changes, now);
+      return {
+        items: saved.items.map((vacancy) => toSearchVacancy(vacancy, now)),
+        eventCounts,
+      };
     });
+    if (saved.eventCounts.queued > 0) {
+      logEvent(this.logger, 'log', 'Vacancy events queued', 'outbox.events_queued', {
+        source: 'interactive_search',
+        discovered: saved.eventCounts.discovered,
+        updated: saved.eventCounts.updated,
+        queued: saved.eventCounts.queued,
+      });
+    }
 
     return {
-      items,
+      items: saved.items,
       page: input.page,
       hasNextPage: connectorPage.hasNextPage,
     };

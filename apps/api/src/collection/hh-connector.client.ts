@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { CollectorConfigService } from '../config/collector-config.service.js';
+import { logEvent } from '../logging/log-event.js';
 import type { SearchFilters } from '../searches/search.validation.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -158,30 +159,83 @@ function buildSearchUrl(baseUrl: string, filters: SearchFilters, page: number): 
 
 @Injectable()
 export class HhConnectorClient {
+  private readonly logger = new Logger(HhConnectorClient.name);
+
   constructor(private readonly configService: CollectorConfigService) {}
 
   async fetchPage(filters: SearchFilters, page: number): Promise<ConnectorPage> {
-    const { hhConnectorBaseUrl } = this.configService.config;
-    const url = buildSearchUrl(hhConnectorBaseUrl, filters, page);
-
-    const payload = await this.requestJson(url, true);
-    const parsed = connectorPageSchema.safeParse(payload);
-    if (!parsed.success) {
-      throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
-    }
-    return parsed.data;
+    return this.withRequestLog(
+      'vacancies',
+      page,
+      async () => {
+        const { hhConnectorBaseUrl } = this.configService.config;
+        const url = buildSearchUrl(hhConnectorBaseUrl, filters, page);
+        const payload = await this.requestJson(url, true);
+        const parsed = connectorPageSchema.safeParse(payload);
+        if (!parsed.success) {
+          throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
+        }
+        return parsed.data;
+      },
+      (result) => ({
+        itemsCount: result.items.length,
+        hasNextPage: result.hasNextPage,
+        issuesCount: readConnectorIssues(result).length,
+      }),
+    );
   }
 
   async fetchDiagnostics(): Promise<ConnectorDiagnostics> {
-    const { hhConnectorBaseUrl } = this.configService.config;
-    const url = buildConnectorUrl(hhConnectorBaseUrl, 'api/v1/upstream-diagnostics');
+    return this.withRequestLog(
+      'upstream-diagnostics',
+      undefined,
+      async () => {
+        const { hhConnectorBaseUrl } = this.configService.config;
+        const url = buildConnectorUrl(hhConnectorBaseUrl, 'api/v1/upstream-diagnostics');
+        const payload = await this.requestJson(url, false);
+        const parsed = connectorDiagnosticsSchema.safeParse(payload);
+        if (!parsed.success) {
+          throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
+        }
+        return parsed.data;
+      },
+      (result) => ({
+        summaryCount: result.summary.length,
+        historyCount: result.history.length,
+      }),
+    );
+  }
 
-    const payload = await this.requestJson(url, false);
-    const parsed = connectorDiagnosticsSchema.safeParse(payload);
-    if (!parsed.success) {
-      throw new HhConnectorError('HH_CONNECTOR_INVALID_RESPONSE');
+  private async withRequestLog<T>(
+    endpoint: 'vacancies' | 'upstream-diagnostics',
+    page: number | undefined,
+    operation: () => Promise<T>,
+    summarize: (result: T) => Record<string, unknown>,
+  ): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const result = await operation();
+      logEvent(this.logger, 'log', 'HH Connector request completed', 'hh_connector.request.completed', {
+        endpoint,
+        ...(page === undefined ? {} : { page }),
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        ...summarize(result),
+      });
+      return result;
+    } catch (error) {
+      const fields: Record<string, unknown> = {
+        endpoint,
+        ...(page === undefined ? {} : { page }),
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      };
+      if (error instanceof HhConnectorError) {
+        fields.errorCode = error.code;
+        logEvent(this.logger, 'warn', 'HH Connector request failed', 'hh_connector.request.failed', fields);
+      } else {
+        logEvent(this.logger, 'error', 'HH Connector request failed', 'hh_connector.request.failed', fields, error);
+      }
+      throw error;
     }
-    return parsed.data;
   }
 
   private async requestJson(url: URL, useUpstreamErrorCode: boolean): Promise<unknown> {
