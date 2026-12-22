@@ -209,6 +209,7 @@ describe('interactive search with PostgreSQL', () => {
       status: 'unknown',
       responsesCount: null,
       totalResponsesCount: null,
+      changeKind: 'discovered',
     });
     expect(response.body.items[0]).not.toHaveProperty('sourceData');
     expect(interactiveSearchResponseSchema.safeParse(response.body).success).toBe(true);
@@ -255,13 +256,14 @@ describe('interactive search with PostgreSQL', () => {
     expect(saved.rows[0].work_formats).toEqual(['REMOTE', 'NEW_FORMAT']);
   });
 
-  it('writes vacancy events for interactive search changes', async () => {
+  it('writes vacancy events only when dates change and returns changeKind', async () => {
     const id = newExternalId();
     fetchPage.mockResolvedValueOnce(
-      connectorPage([card(id, { title: 'Original' })], false),
+      connectorPage([card(id, { title: 'Original', responsesCount: 1 })], false),
     );
-    await api().post('/api/v1/search')
+    const first = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
+    expect(first.body.items[0]).toMatchObject({ changeKind: 'discovered' });
 
     const discovered = await pool.query(
       `SELECT o.type, o.payload
@@ -279,10 +281,15 @@ describe('interactive search with PostgreSQL', () => {
     });
 
     fetchPage.mockResolvedValueOnce(
-      connectorPage([card(id, { title: 'Original' })], false),
+      connectorPage([card(id, { title: 'Edited', responsesCount: 2 })], false),
     );
-    await api().post('/api/v1/search')
+    const second = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
+    expect(second.body.items[0]).toMatchObject({
+      title: 'Edited',
+      responsesCount: 2,
+      changeKind: 'unchanged',
+    });
 
     const unchanged = await pool.query(
       `SELECT COUNT(*)::int AS count
@@ -294,10 +301,15 @@ describe('interactive search with PostgreSQL', () => {
     expect(unchanged.rows[0].count).toBe(1);
 
     fetchPage.mockResolvedValueOnce(
-      connectorPage([card(id, { title: 'Updated' })], false),
+      connectorPage([card(id, {
+        title: 'Updated',
+        responsesCount: 3,
+        lastChangedAt: '2026-01-02T00:00:00.000Z',
+      })], false),
     );
-    await api().post('/api/v1/search')
+    const third = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
+    expect(third.body.items[0]).toMatchObject({ changeKind: 'updated' });
 
     const events = await pool.query(
       `SELECT o.type, o.payload
@@ -366,7 +378,7 @@ describe('interactive search with PostgreSQL', () => {
     fetchPage.mockResolvedValueOnce(
       connectorPage([card(id, { workFormats: ['HYBRID', 'REMOTE'] })], false),
     );
-    await api().post('/api/v1/search')
+    const response = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
 
     const second = await pool.query(
@@ -376,6 +388,7 @@ describe('interactive search with PostgreSQL', () => {
     expect(new Date(second.rows[0].updated_at).getTime())
       .toBeGreaterThan(new Date(first.rows[0].updated_at).getTime());
     expect(second.rows[0].work_formats).toEqual(['HYBRID', 'REMOTE']);
+    expect(response.body.items[0]).toMatchObject({ changeKind: 'unchanged' });
   });
 
   it('computes status for returned vacancies relative to the request time', async () => {
@@ -504,8 +517,9 @@ describe('interactive search with PostgreSQL', () => {
     fetchPage.mockResolvedValueOnce(
       connectorPage([card(id, { sourceData: { version: 2 } })], false),
     );
-    await api().post('/api/v1/search')
+    const secondResponse = await api().post('/api/v1/search')
       .send({ filters: { text: 'TypeScript' } }).expect(200);
+    expect(secondResponse.body.items[0]).toMatchObject({ changeKind: 'unchanged' });
 
     const second = await pool.query(
       'SELECT updated_at, last_seen_at, source_data FROM vacancies WHERE external_id = $1',
@@ -532,6 +546,7 @@ describe('interactive search with PostgreSQL', () => {
       externalId: id,
       title: 'Updated',
       responsesCount: 5,
+      changeKind: 'unchanged',
     });
     const third = await pool.query(
       `SELECT title, responses_count, updated_at, first_seen_at, source_data

@@ -221,6 +221,7 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     });
     expect(item.status).toBe('old');
     expect(item).not.toHaveProperty('sourceData');
+    expect(item).not.toHaveProperty('changeKind');
   });
 
   it('computes novelty from publishedAt and lastChangedAt', async () => {

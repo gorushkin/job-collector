@@ -399,7 +399,7 @@ describe('activity log with PostgreSQL', () => {
 
     fetchPage.mockResolvedValueOnce(connectorPage([
       card(firstId, { title: 'First' }),
-      card(secondId, { title: 'Second changed' }),
+      card(secondId, { title: 'Second', lastChangedAt: '2026-01-02T00:00:00.000Z' }),
       card(thirdId, { title: 'Third' }),
     ], false));
     const secondRun = await startRun(basicServer, search.id);

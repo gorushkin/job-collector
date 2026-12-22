@@ -11,12 +11,16 @@ import { insertVacancyEventOutbox } from '../events/vacancy-event-outbox.js';
 import { logEvent } from '../logging/log-event.js';
 import { getVacancyNovelty, type VacancyNovelty } from '../vacancies/vacancy-novelty.js';
 import { getVacancyStatus, type VacancyStatus } from '../vacancies/vacancy-status.js';
-import { upsertVacancyCards } from '../vacancies/vacancy-upsert.js';
+import {
+  upsertVacancyCards,
+  type VacancyChangeKind,
+} from '../vacancies/vacancy-upsert.js';
 import type { InteractiveSearchRequest } from './interactive-search.validation.js';
 
 export type InteractiveSearchVacancy = Omit<Vacancy, 'sourceData'> & {
   status: VacancyStatus;
   novelty: VacancyNovelty | null;
+  changeKind: VacancyChangeKind;
 };
 
 export interface InteractiveSearchPage {
@@ -38,12 +42,17 @@ function uniqueCards(cards: VacancyCard[]): VacancyCard[] {
   return unique;
 }
 
-function toSearchVacancy(vacancy: Vacancy, now: Date): InteractiveSearchVacancy {
+function toSearchVacancy(
+  vacancy: Vacancy,
+  now: Date,
+  changeKind: VacancyChangeKind,
+): InteractiveSearchVacancy {
   const { sourceData: _sourceData, ...rest } = vacancy;
   return {
     ...rest,
     status: getVacancyStatus(rest, now),
     novelty: getVacancyNovelty(rest),
+    changeKind,
   };
 }
 
@@ -78,7 +87,9 @@ export class InteractiveSearchService {
       const saved = await upsertVacancyCards(tx, cards, now);
       const eventCounts = await insertVacancyEventOutbox(tx, saved.changes, now);
       return {
-        items: saved.items.map((vacancy) => toSearchVacancy(vacancy, now)),
+        items: saved.changes.map(({ vacancy, change }) => (
+          toSearchVacancy(vacancy, now, change)
+        )),
         eventCounts,
       };
     });

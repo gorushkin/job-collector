@@ -9,7 +9,9 @@ export type VacancyUpsertTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
-export type VacancyChangeKind = 'discovered' | 'updated' | 'unchanged';
+export const VACANCY_CHANGE_KINDS = ['discovered', 'updated', 'unchanged'] as const;
+
+export type VacancyChangeKind = (typeof VACANCY_CHANGE_KINDS)[number];
 
 export interface VacancyUpsertChange {
   vacancy: Vacancy;
@@ -28,7 +30,15 @@ function toDate(value: string | null): Date | null {
   return value === null ? null : new Date(value);
 }
 
-function normalizedCardValues(card: VacancyCard) {
+function cardDateValues(card: VacancyCard) {
+  return {
+    publishedAt: toDate(card.publishedAt),
+    sourceCreatedAt: toDate(card.createdAt),
+    lastChangedAt: toDate(card.lastChangedAt),
+  };
+}
+
+function cardFieldValues(card: VacancyCard) {
   return {
     title: card.title,
     externalUrl: card.url,
@@ -36,11 +46,15 @@ function normalizedCardValues(card: VacancyCard) {
     salaryText: card.salaryText,
     location: card.location,
     workFormats: card.workFormats,
-    publishedAt: toDate(card.publishedAt),
-    sourceCreatedAt: toDate(card.createdAt),
-    lastChangedAt: toDate(card.lastChangedAt),
     responsesCount: card.responsesCount,
     totalResponsesCount: card.totalResponsesCount,
+  };
+}
+
+function normalizedCardValues(card: VacancyCard) {
+  return {
+    ...cardFieldValues(card),
+    ...cardDateValues(card),
   };
 }
 
@@ -62,19 +76,23 @@ function sameStringSet(left: string[] | null, right: string[] | null): boolean {
   return [...leftSet].every((value) => rightSet.has(value));
 }
 
-function cardChanged(vacancy: Vacancy, card: VacancyCard): boolean {
-  const fields = normalizedCardValues(card);
+function cardFieldsChanged(vacancy: Vacancy, card: VacancyCard): boolean {
+  const fields = cardFieldValues(card);
   return vacancy.title !== fields.title
     || vacancy.externalUrl !== fields.externalUrl
     || vacancy.employerName !== fields.employerName
     || vacancy.salaryText !== fields.salaryText
     || vacancy.location !== fields.location
     || !sameStringSet(vacancy.workFormats, fields.workFormats)
-    || !sameInstant(vacancy.publishedAt, fields.publishedAt)
-    || !sameInstant(vacancy.sourceCreatedAt, fields.sourceCreatedAt)
-    || !sameInstant(vacancy.lastChangedAt, fields.lastChangedAt)
     || vacancy.responsesCount !== fields.responsesCount
     || vacancy.totalResponsesCount !== fields.totalResponsesCount;
+}
+
+function cardDatesChanged(vacancy: Vacancy, card: VacancyCard): boolean {
+  const dates = cardDateValues(card);
+  return !sameInstant(vacancy.publishedAt, dates.publishedAt)
+    || !sameInstant(vacancy.sourceCreatedAt, dates.sourceCreatedAt)
+    || !sameInstant(vacancy.lastChangedAt, dates.lastChangedAt);
 }
 
 function cardValues(card: VacancyCard, now: Date) {
@@ -102,7 +120,10 @@ async function updateVacancy(
   card: VacancyCard,
   now: Date,
 ): Promise<{ vacancy: Vacancy; change: 'updated' | 'unchanged' }> {
-  if (cardChanged(vacancy, card)) {
+  const datesChanged = cardDatesChanged(vacancy, card);
+  const fieldsChanged = cardFieldsChanged(vacancy, card);
+
+  if (datesChanged || fieldsChanged) {
     const [updated] = await tx.update(vacancies).set({
       ...cardValues(card, now),
       updatedAt: now,
@@ -110,7 +131,7 @@ async function updateVacancy(
     if (!updated) {
       throw new Error(`Vacancy ${vacancy.externalId} was not updated`);
     }
-    return { vacancy: updated, change: 'updated' };
+    return { vacancy: updated, change: datesChanged ? 'updated' : 'unchanged' };
   }
 
   const [seen] = await tx.update(vacancies).set({

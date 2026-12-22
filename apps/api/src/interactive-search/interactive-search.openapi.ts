@@ -1,10 +1,15 @@
 import type { SchemaObject } from '@nestjs/swagger';
 import { z } from 'zod';
 import { vacancyResponseSchema } from '../vacancies/vacancy.openapi.js';
+import { VACANCY_CHANGE_KINDS } from '../vacancies/vacancy-upsert.js';
 import { interactiveSearchRequestSchema } from './interactive-search.validation.js';
 
+export const interactiveSearchVacancyResponseSchema = vacancyResponseSchema.extend({
+  changeKind: z.enum(VACANCY_CHANGE_KINDS),
+});
+
 export const interactiveSearchResponseSchema = z.strictObject({
-  items: z.array(vacancyResponseSchema),
+  items: z.array(interactiveSearchVacancyResponseSchema),
   page: z.number().int().positive(),
   hasNextPage: z.boolean().nullable(),
 });

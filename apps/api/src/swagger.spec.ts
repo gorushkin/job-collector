@@ -241,6 +241,7 @@ describe('OpenAPI operations', () => {
     expect(catalogPage.properties.items.items.properties.responsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.totalResponsesCount.nullable).toBe(true);
     expect(catalogPage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(catalogPage.properties.items.items.properties.changeKind).toBeUndefined();
     expect(catalogPage.properties.items.items.properties.workFormats).toMatchObject({
       type: 'array',
       nullable: true,
@@ -302,9 +303,14 @@ describe('OpenAPI operations', () => {
       'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
       'salaryText', 'location', 'workFormats', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
       'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
-      'createdAt', 'updatedAt', 'status', 'novelty',
+      'createdAt', 'updatedAt', 'status', 'novelty', 'changeKind',
     ]));
     expect(interactivePage.properties.items.items.properties.sourceData).toBeUndefined();
+    expect(interactivePage.properties.items.items.properties.changeKind).toMatchObject({
+      enum: ['discovered', 'updated', 'unchanged'],
+    });
+    expect(interactivePage.properties.items.items.properties.changeKind.nullable)
+      .toBeUndefined();
     expect(interactivePage.properties.items.items.properties.workFormats).toMatchObject({
       type: 'array',
       nullable: true,

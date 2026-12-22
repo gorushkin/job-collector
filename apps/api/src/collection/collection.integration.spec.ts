@@ -415,7 +415,7 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(vacancies.rows[0].count).toBe(2);
   });
 
-  it('counts a change to a new normalized field as an update', async () => {
+  it('saves counter changes without marking the vacancy as updated', async () => {
     const id = newExternalId();
     const search = await createSearch();
 
@@ -431,14 +431,22 @@ describe('manual collection runs with PostgreSQL', () => {
       status: 'success',
       fetchedCount: 1,
       insertedCount: 0,
-      updatedCount: 1,
-      unchangedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 1,
     });
     const saved = await pool.query(
       'SELECT responses_count FROM vacancies WHERE external_id = $1',
       [id],
     );
     expect(saved.rows[0].responses_count).toBe(2);
+    const events = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1`,
+      [id],
+    );
+    expect(events.rows[0].count).toBe(1);
   });
 
   it('writes discovered and updated events and skips unchanged vacancies', async () => {
@@ -483,7 +491,10 @@ describe('manual collection runs with PostgreSQL', () => {
     );
     expect(unchanged.rows[0].count).toBe(1);
 
-    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Updated' })], false));
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, {
+      title: 'Updated',
+      lastChangedAt: '2026-01-02T00:00:00.000Z',
+    })], false));
     const third = await startRun(search.id);
     await waitForRun(search.id, third.id as string);
 
@@ -694,7 +705,7 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(after.rows[0].source_data).toEqual({ version: 1 });
   });
 
-  it('counts a workFormats-only change as an update', async () => {
+  it('saves workFormats changes without marking the vacancy as updated', async () => {
     const id = newExternalId();
     const search = await createSearch();
 
@@ -722,8 +733,8 @@ describe('manual collection runs with PostgreSQL', () => {
       status: 'success',
       fetchedCount: 1,
       insertedCount: 0,
-      updatedCount: 1,
-      unchangedCount: 0,
+      updatedCount: 0,
+      unchangedCount: 1,
     });
     const after = await pool.query(
       'SELECT updated_at, work_formats FROM vacancies WHERE external_id = $1',
@@ -732,6 +743,14 @@ describe('manual collection runs with PostgreSQL', () => {
     expect(new Date(after.rows[0].updated_at).getTime())
       .toBeGreaterThan(new Date(before.rows[0].updated_at).getTime());
     expect(after.rows[0].work_formats).toEqual(['HYBRID', 'REMOTE', 'NEW_FORMAT']);
+    const events = await pool.query(
+      `SELECT COUNT(*)::int AS count
+       FROM vacancy_outbox o
+       JOIN vacancies v ON v.id = o.vacancy_id
+       WHERE v.external_id = $1`,
+      [id],
+    );
+    expect(events.rows[0].count).toBe(1);
   });
 
   it('does not count a workFormats reorder as an update', async () => {
@@ -806,7 +825,10 @@ describe('manual collection runs with PostgreSQL', () => {
       .toBeGreaterThan(new Date(before.rows[0].last_seen_at).getTime());
 
     await delay(20);
-    fetchPage.mockResolvedValueOnce(connectorPage([card(id, { title: 'Updated' })], false));
+    fetchPage.mockResolvedValueOnce(connectorPage([card(id, {
+      title: 'Updated',
+      lastChangedAt: '2026-01-02T00:00:00.000Z',
+    })], false));
     const third = await startRun(search.id);
     const thirdFinished = await waitForRun(search.id, third.id as string);
     expect(thirdFinished).toMatchObject({
