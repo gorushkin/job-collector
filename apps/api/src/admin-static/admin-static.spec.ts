@@ -21,6 +21,12 @@ process.env.NATS_URL = 'nats://127.0.0.1:4222';
 
 const INDEX_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
 const ASSET_JS = 'console.log("collector admin");';
+const MANIFEST_WEBMANIFEST = '{"name":"Collector Admin"}';
+const FAVICON_ICO = 'test favicon';
+const APPLE_TOUCH_ICON = 'test apple touch icon';
+const ICON_192 = 'test icon 192';
+const ICON_512 = 'test icon 512';
+const ICON_MASKABLE_512 = 'test icon maskable 512';
 
 class TestModule {}
 
@@ -50,8 +56,15 @@ beforeAll(() => {
   distDir = mkdtempSync(join(tmpdir(), 'collector-admin-dist-'));
   emptyDistDir = mkdtempSync(join(tmpdir(), 'collector-admin-empty-'));
   mkdirSync(join(distDir, 'assets'));
+  mkdirSync(join(distDir, 'icons'));
   writeFileSync(join(distDir, 'index.html'), INDEX_HTML);
   writeFileSync(join(distDir, 'assets', 'app.js'), ASSET_JS);
+  writeFileSync(join(distDir, 'manifest.webmanifest'), MANIFEST_WEBMANIFEST);
+  writeFileSync(join(distDir, 'favicon.ico'), FAVICON_ICO);
+  writeFileSync(join(distDir, 'apple-touch-icon.png'), APPLE_TOUCH_ICON);
+  writeFileSync(join(distDir, 'icons', 'icon-192.png'), ICON_192);
+  writeFileSync(join(distDir, 'icons', 'icon-512.png'), ICON_512);
+  writeFileSync(join(distDir, 'icons', 'icon-maskable-512.png'), ICON_MASKABLE_512);
 });
 
 afterEach(async () => {
@@ -86,6 +99,32 @@ describe('Collector Admin static hosting', () => {
     expect(head.text).toBeUndefined();
   });
 
+  it('serves the manifest and icons from the root without a key', async () => {
+    const app = await createApp({ ADMIN_DIST_PATH: distDir });
+    const server = app.getHttpServer();
+
+    const manifest = await request(server).get('/manifest.webmanifest').expect(200);
+    expect(manifest.headers['content-type']).toContain('application/manifest+json');
+    expect(manifest.text).toBe(MANIFEST_WEBMANIFEST);
+
+    const favicon = await request(server).get('/favicon.ico').expect(200);
+    expect(favicon.headers['content-type'])
+      .toMatch(/^image\/(?:x-icon|vnd\.microsoft\.icon)/);
+    expect(favicon.body).toEqual(Buffer.from(FAVICON_ICO));
+
+    const pngIcons: [string, string][] = [
+      ['/apple-touch-icon.png', APPLE_TOUCH_ICON],
+      ['/icons/icon-192.png', ICON_192],
+      ['/icons/icon-512.png', ICON_512],
+      ['/icons/icon-maskable-512.png', ICON_MASKABLE_512],
+    ];
+    for (const [path, content] of pngIcons) {
+      const response = await request(server).get(path).expect(200);
+      expect(response.headers['content-type']).toContain('image/png');
+      expect(response.body).toEqual(Buffer.from(content));
+    }
+  });
+
   it('returns the API JSON 404 for an unknown API path', async () => {
     const app = await createApp({ ADMIN_DIST_PATH: distDir });
 
@@ -103,11 +142,10 @@ describe('Collector Admin static hosting', () => {
   it('returns 404 without index.html for a missing asset', async () => {
     const app = await createApp({ ADMIN_DIST_PATH: distDir });
 
-    const response = await request(app.getHttpServer())
-      .get('/assets/missing.js')
-      .expect(404);
-
-    expect(response.text).not.toBe(INDEX_HTML);
+    for (const path of ['/assets/missing.js', '/icons/missing.png']) {
+      const response = await request(app.getHttpServer()).get(path).expect(404);
+      expect(response.text).not.toBe(INDEX_HTML);
+    }
   });
 
   it('keeps the documentation routes outside production', async () => {
