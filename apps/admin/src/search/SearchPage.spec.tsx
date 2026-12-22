@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
@@ -67,6 +67,12 @@ function searchResult(overrides: Partial<SearchPageResult> = {}): SearchPageResu
   };
 }
 
+function titleLinksIn(root: HTMLElement): Array<string | null> {
+  return within(root).getAllByRole('link')
+    .filter((link) => link.getAttribute('aria-label') !== 'Открыть на hh.ru')
+    .map((link) => link.textContent);
+}
+
 describe('interactive search page', () => {
   it('shows loading and results for URL parameters in connector order', async () => {
     let body: unknown;
@@ -119,7 +125,7 @@ describe('interactive search page', () => {
     expect(screen.getAllByText('HYBRID')).toHaveLength(2);
     expect(screen.getAllByText('W')).toHaveLength(2);
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('link').map((link) => link.textContent)).toEqual([
+    expect(titleLinksIn(table)).toEqual([
       'First result',
       'Second result',
     ]);
@@ -347,7 +353,10 @@ describe('interactive search page', () => {
     const { router } = renderApp(['/search?text=React']);
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
-    expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
+    expect(link).toHaveAttribute('href', `/vacancies/${exampleVacancy.id}`);
+    expect(link).not.toHaveAttribute('target');
+    expect(screen.getByRole('link', { name: 'Открыть на hh.ru' }))
+      .toHaveAttribute('href', exampleVacancy.externalUrl);
     expect(screen.getAllByText('—')).toHaveLength(9);
     expect(screen.queryByText(formatVacancyDate(exampleVacancy.createdAt, now)!))
       .not.toBeInTheDocument();
@@ -358,6 +367,41 @@ describe('interactive search page', () => {
     expect(router.state.location.pathname).toBe('/search');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(detailRequests).toBe(0);
+  });
+
+  it('opens the vacancy card from search results and preserves the page on return', async () => {
+    let detailRequests = 0;
+    server.use(
+      http.post('/api/v1/search', () => HttpResponse.json(searchResult({
+        items: [vacancy({ title: exampleTitle })],
+        page: 2,
+        hasNextPage: true,
+      }))),
+      http.get('/api/v1/vacancies/:id', () => {
+        detailRequests += 1;
+        return HttpResponse.json(exampleVacancy);
+      }),
+    );
+
+    const { router } = renderApp(['/search?text=React&page=2']);
+    const titleLink = await screen.findByRole('link', { name: exampleTitle });
+    expect(detailRequests).toBe(0);
+
+    await userEvent.click(titleLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/vacancies/${exampleVacancy.id}`);
+    });
+    expect(await screen.findByRole('heading', { name: exampleTitle })).toBeInTheDocument();
+    expect(detailRequests).toBe(1);
+
+    await act(async () => {
+      router.history.back();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
+    expect(router.state.location.href).toContain('text=React');
+    expect(router.state.location.href).toContain('page=2');
+    expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
+    expect(screen.getByText('Страница 2')).toBeInTheDocument();
   });
 
   it('renders connector order without date sections on any width', async () => {
@@ -387,7 +431,7 @@ describe('interactive search page', () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('link').map((link) => link.textContent)).toEqual([
+    expect(titleLinksIn(table)).toEqual([
       'Old first',
       'Last hour second',
       'Today third',

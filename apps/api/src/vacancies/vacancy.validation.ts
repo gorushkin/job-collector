@@ -34,3 +34,20 @@ export function parseCatalogQuery(input: unknown): CatalogQuery {
   }
   return result.data;
 }
+
+const vacancyIdSchema = z.uuid();
+
+export function parseVacancyId(input: unknown): string {
+  const result = vacancyIdSchema.safeParse(input);
+  if (!result.success) {
+    throw new BadRequestException({
+      errorCode: 'INVALID_VACANCY_ID',
+      message: 'Invalid vacancy id',
+      issues: validationIssues(result.error).map((issue) => ({
+        ...issue,
+        path: issue.path || 'id',
+      })),
+    });
+  }
+  return result.data;
+}

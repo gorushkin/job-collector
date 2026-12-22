@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatVacancyDate, formatVacancyElapsed } from './date';
+import { formatVacancyDate, formatVacancyDateTime, formatVacancyElapsed } from './date';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -35,6 +35,22 @@ describe('formatVacancyDate', () => {
   it('shows dd/mm/yy without time for other days', () => {
     expect(formatVacancyDate(localDate(2026, 0, 2, 15, 4), now)).toBe('02/01/26');
     expect(formatVacancyDate(localDate(2005, 8, 9, 23, 59), now)).toBe('09/09/05');
+  });
+});
+
+describe('formatVacancyDateTime', () => {
+  it('returns null for a missing or invalid date', () => {
+    expect(formatVacancyDateTime(null)).toBeNull();
+    expect(formatVacancyDateTime('not-a-date')).toBeNull();
+  });
+
+  it('shows the local date and time', () => {
+    expect(formatVacancyDateTime(localDate(2026, 11, 20, 10, 5)))
+      .toBe('20/12/26 10:05');
+    expect(formatVacancyDateTime(localDate(2005, 8, 9, 23, 59)))
+      .toBe('09/09/05 23:59');
+    expect(formatVacancyDateTime(localDate(2026, 0, 2, 0, 0)))
+      .toBe('02/01/26 00:00');
   });
 });
 

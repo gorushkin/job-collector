@@ -54,3 +54,29 @@ export const invalidCatalogQueryErrorOpenApiSchema: SchemaObject = {
     },
   },
 };
+
+export const invalidVacancyIdErrorOpenApiSchema: SchemaObject = {
+  type: 'object',
+  required: ['errorCode', 'message', 'issues'],
+  properties: {
+    errorCode: { type: 'string', enum: ['INVALID_VACANCY_ID'] },
+    message: { type: 'string' },
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'message'],
+        properties: { path: { type: 'string' }, message: { type: 'string' } },
+      },
+    },
+  },
+};
+
+export const vacancyNotFoundErrorOpenApiSchema: SchemaObject = {
+  type: 'object',
+  required: ['errorCode', 'message'],
+  properties: {
+    errorCode: { type: 'string', enum: ['VACANCY_NOT_FOUND'] },
+    message: { type: 'string' },
+  },
+};

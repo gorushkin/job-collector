@@ -51,3 +51,6 @@ export interface VacancyPage {
 
 export const listVacancies = ({ page, limit }: { page: number; limit: number }) =>
   request<VacancyPage>(`/api/v1/vacancies?page=${page}&limit=${limit}`);
+
+export const getVacancy = (id: string) =>
+  request<Vacancy>(`/api/v1/vacancies/${encodeURIComponent(id)}`);

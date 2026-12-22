@@ -134,6 +134,7 @@ describe('OpenAPI operations', () => {
     const runStart = body.paths['/api/v1/searches/{id}/runs'];
     const runItem = body.paths['/api/v1/searches/{id}/runs/{runId}'];
     const catalog = body.paths['/api/v1/vacancies'];
+    const vacancy = body.paths['/api/v1/vacancies/{id}'];
     const stats = body.paths['/api/v1/vacancies/stats'];
     const diagnostics = body.paths['/api/v1/hh-connector/diagnostics'];
     const interactiveSearch = body.paths['/api/v1/search'];
@@ -149,12 +150,14 @@ describe('OpenAPI operations', () => {
       '/api/v1/searches/{id}/runs/{runId}',
       '/api/v1/vacancies',
       '/api/v1/vacancies/stats',
+      '/api/v1/vacancies/{id}',
     ]);
     expect(Object.keys(collection).sort()).toEqual(['get', 'post']);
     expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'patch']);
     expect(Object.keys(runStart)).toEqual(['post']);
     expect(Object.keys(runItem)).toEqual(['get']);
     expect(Object.keys(catalog)).toEqual(['get']);
+    expect(Object.keys(vacancy)).toEqual(['get']);
     expect(Object.keys(stats)).toEqual(['get']);
     expect(Object.keys(diagnostics)).toEqual(['get']);
     expect(Object.keys(interactiveSearch)).toEqual(['post']);
@@ -167,6 +170,7 @@ describe('OpenAPI operations', () => {
     expect(Object.keys(runStart.post.responses).sort()).toEqual(['202', '400', '401', '404', '409']);
     expect(Object.keys(runItem.get.responses).sort()).toEqual(['200', '400', '401', '404']);
     expect(Object.keys(catalog.get.responses).sort()).toEqual(['200', '400', '401']);
+    expect(Object.keys(vacancy.get.responses).sort()).toEqual(['200', '400', '401', '404']);
     expect(Object.keys(stats.get.responses).sort()).toEqual(['200', '401']);
     expect(Object.keys(diagnostics.get.responses).sort()).toEqual(['200', '401', '502']);
     expect(Object.keys(interactiveSearch.post.responses).sort()).toEqual(['200', '400', '401', '502']);
@@ -179,6 +183,14 @@ describe('OpenAPI operations', () => {
         expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
       ]));
     }
+    expect(vacancy.get.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: 'id',
+        in: 'path',
+        required: true,
+        schema: expect.objectContaining({ format: 'uuid' }),
+      }),
+    ]));
     expect(runStart.post.parameters).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: 'id', in: 'path', required: true, schema: expect.objectContaining({ format: 'uuid' }) }),
     ]));
@@ -256,6 +268,31 @@ describe('OpenAPI operations', () => {
     expect(catalog.get.responses['400'].content['application/json'].schema.properties.errorCode.enum).toEqual([
       'INVALID_CATALOG_QUERY',
     ]);
+    const vacancyResponse = vacancy.get.responses['200'].content['application/json'].schema;
+    expect(vacancyResponse.required).toEqual(expect.arrayContaining([
+      'id', 'source', 'externalId', 'title', 'externalUrl', 'employerName',
+      'salaryText', 'location', 'workFormats', 'publishedAt', 'sourceCreatedAt', 'lastChangedAt',
+      'responsesCount', 'totalResponsesCount', 'firstSeenAt', 'lastSeenAt',
+      'createdAt', 'updatedAt', 'status', 'novelty',
+    ]));
+    expect(vacancyResponse.properties.title.nullable).toBe(true);
+    expect(vacancyResponse.properties.sourceData).toBeUndefined();
+    expect(vacancyResponse.properties.changeKind).toBeUndefined();
+    expect(vacancyResponse.properties.status.enum).toEqual(vacancyStatuses);
+    expect(vacancyResponse.properties.status.nullable).toBeUndefined();
+    expect(vacancyResponse.properties.novelty.enum).toEqual(vacancyNovelties);
+    expect(vacancyResponse.properties.novelty.nullable).toBe(true);
+    expect(vacancyResponse.properties.workFormats).toMatchObject({
+      type: 'array',
+      nullable: true,
+      items: { type: 'string' },
+    });
+    expect(vacancy.get.responses['400'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['INVALID_VACANCY_ID']);
+    expect(vacancy.get.responses['404'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['VACANCY_NOT_FOUND']);
+    expect(vacancy.get.responses['401'].content['application/json']
+      .schema.properties.errorCode.enum).toEqual(['UNAUTHORIZED']);
     expect(stats.get.parameters ?? []).toEqual([]);
     const statsResponse = stats.get.responses['200'].content['application/json'].schema;
     expect(statsResponse.required).toEqual(['generatedAt', 'windows']);

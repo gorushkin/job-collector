@@ -6,6 +6,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { Link } from '@tanstack/react-router';
 import type { Vacancy } from './api';
 import { formatVacancyDate, formatVacancyElapsed } from './date';
 import {
@@ -74,14 +77,27 @@ export function VacancyTable({ items, now, showSections = false }: VacancyTableP
           role="cell"
           className={`${titleMobileLayout} font-medium max-lg:whitespace-normal max-lg:break-words max-lg:px-1.5`}
         >
-          <a
-            href={vacancy.externalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline-offset-4 hover:underline"
-          >
-            {vacancy.title ?? 'Без названия'}
-          </a>
+          <div className="flex min-w-0 items-start gap-2">
+            <Link
+              to="/vacancies/$vacancyId"
+              params={{ vacancyId: vacancy.id }}
+              className="min-w-0 break-words underline-offset-4 hover:underline"
+            >
+              {vacancy.title ?? 'Без названия'}
+            </Link>
+            <a
+              href={vacancy.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Открыть на hh.ru"
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'xs' }),
+                'shrink-0',
+              )}
+            >
+              hh.ru
+            </a>
+          </div>
         </TableCell>
         <TableCell role="cell" className={hiddenOnMobile}>
           {vacancy.employerName ?? '—'}

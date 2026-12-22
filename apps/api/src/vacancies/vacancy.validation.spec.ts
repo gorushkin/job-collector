@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { parseCatalogQuery } from './vacancy.validation.js';
+import { parseCatalogQuery, parseVacancyId } from './vacancy.validation.js';
 
 describe('vacancy catalog query validation', () => {
   it('uses page 1 and limit 20 by default', () => {
@@ -43,4 +43,29 @@ describe('vacancy catalog query validation', () => {
       issues: [expect.objectContaining({ path: 'page', message: expect.any(String) })],
     });
   });
+});
+
+describe('vacancy id validation', () => {
+  it('accepts a UUID', () => {
+    expect(parseVacancyId('00000000-0000-4000-8000-000000000001'))
+      .toBe('00000000-0000-4000-8000-000000000001');
+  });
+
+  it.each(['', 'not-a-uuid', '00000000-0000-0000-0000-00000000000'])(
+    'rejects invalid id %j',
+    (input) => {
+      let thrown: unknown;
+      try {
+        parseVacancyId(input);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(BadRequestException);
+      expect((thrown as BadRequestException).getResponse()).toMatchObject({
+        errorCode: 'INVALID_VACANCY_ID',
+        message: 'Invalid vacancy id',
+        issues: [expect.objectContaining({ path: 'id', message: expect.any(String) })],
+      });
+    },
+  );
 });

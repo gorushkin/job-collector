@@ -7,6 +7,7 @@ import { SearchPage } from './search/SearchPage';
 import { validateSearchPage } from './search/pageSearch';
 import { SearchesPage } from './searches/SearchesPage';
 import { StatsPage } from './stats/StatsPage';
+import { VacancyDetailPage } from './vacancies/VacancyDetailPage';
 import { VacanciesPage } from './vacancies/VacanciesPage';
 import { validateVacanciesSearch } from './vacancies/pageSearch';
 
@@ -33,6 +34,12 @@ const vacanciesRoute = createRoute({
   component: VacanciesPage,
 });
 
+const vacancyDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/vacancies/$vacancyId',
+  component: VacancyDetailPage,
+});
+
 const logsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/logs',
@@ -56,6 +63,7 @@ export const routeTree = rootRoute.addChildren([
   indexRoute,
   searchesRoute,
   vacanciesRoute,
+  vacancyDetailRoute,
   logsRoute,
   statusesRoute,
   searchRoute,

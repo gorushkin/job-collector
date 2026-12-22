@@ -35,6 +35,15 @@ export function formatVacancyDate(value: string | null, now: Date): string | nul
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${pad(date.getFullYear() % 100)}`;
 }
 
+export function formatVacancyDateTime(value: string | null): string | null {
+  const date = parseDate(value);
+  if (date === null) {
+    return null;
+  }
+  const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${pad(date.getFullYear() % 100)}`;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function elapsedBaseDate(
   status: VacancyStatus,
   dates: Pick<Vacancy, 'sourceCreatedAt' | 'lastChangedAt'>,

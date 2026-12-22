@@ -1,13 +1,16 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   catalogLimitQueryOpenApiSchema,
   catalogPageQueryOpenApiSchema,
   invalidCatalogQueryErrorOpenApiSchema,
+  invalidVacancyIdErrorOpenApiSchema,
   vacancyPageResponseOpenApiSchema,
+  vacancyNotFoundErrorOpenApiSchema,
+  vacancyResponseOpenApiSchema,
 } from './vacancy.openapi.js';
 import { vacancyStatsResponseOpenApiSchema } from './vacancy-stats.openapi.js';
-import { parseCatalogQuery } from './vacancy.validation.js';
+import { parseCatalogQuery, parseVacancyId } from './vacancy.validation.js';
 import { VacanciesService } from './vacancies.service.js';
 import { ApiKeyProtected } from '../auth/api-key.openapi.js';
 
@@ -42,5 +45,27 @@ export class VacanciesController {
   @ApiResponse({ status: 200, schema: vacancyStatsResponseOpenApiSchema })
   stats() {
     return this.vacancies.stats();
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Получить вакансию каталога по ID' })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID вакансии каталога',
+    type: 'string',
+    format: 'uuid',
+  })
+  @ApiResponse({ status: 200, schema: vacancyResponseOpenApiSchema })
+  @ApiResponse({ status: 400, schema: invalidVacancyIdErrorOpenApiSchema })
+  @ApiResponse({ status: 404, schema: vacancyNotFoundErrorOpenApiSchema })
+  async get(@Param('id') id: string) {
+    const vacancy = await this.vacancies.findById(parseVacancyId(id));
+    if (vacancy === null) {
+      throw new NotFoundException({
+        errorCode: 'VACANCY_NOT_FOUND',
+        message: 'Vacancy not found',
+      });
+    }
+    return vacancy;
   }
 }

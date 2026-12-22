@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
 import type { Vacancy, VacancyStatus } from './api';
 import { VacancyTable } from './VacancyTable';
 
@@ -58,9 +67,35 @@ function rowFor(title: string): HTMLTableRowElement {
   return row;
 }
 
+async function renderTable(ui: ReactElement) {
+  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/',
+    component: () => ui,
+  });
+  const detailRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/vacancies/$vacancyId',
+    component: () => null,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute, detailRoute]),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  });
+  await router.load();
+  return { ...render(<RouterProvider router={router} />), router };
+}
+
+function titleLinksIn(root: HTMLElement): Array<string | null> {
+  return within(root).getAllByRole('link')
+    .filter((link) => link.getAttribute('aria-label') !== 'Открыть на hh.ru')
+    .map((link) => link.textContent);
+}
+
 describe('VacancyTable', () => {
-  it('renders the shared columns and does not render salary', () => {
-    render(<VacancyTable items={[vacancy()]} now={now} />);
+  it('renders the shared columns and does not render salary', async () => {
+    await renderTable(<VacancyTable items={[vacancy()]} now={now} />);
 
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'Дата',
@@ -80,7 +115,7 @@ describe('VacancyTable', () => {
     expect(screen.queryByText('100 000 ₽')).not.toBeInTheDocument();
   });
 
-  it('formats dates and elapsed time for every status', () => {
+  it('formats dates and elapsed time for every status', async () => {
     const items = [
       vacancy({
         title: 'New vacancy',
@@ -114,7 +149,7 @@ describe('VacancyTable', () => {
       }),
     ];
 
-    render(<VacancyTable items={items} now={now} />);
+    await renderTable(<VacancyTable items={items} now={now} />);
 
     const newRow = within(rowFor('New vacancy'));
     expect(newRow.getByText('10:05')).toBeInTheDocument();
@@ -134,7 +169,7 @@ describe('VacancyTable', () => {
     expect(unknownRow.getAllByText('—')).toHaveLength(4);
   });
 
-  it('uses status only for row tone and does not render a status column', () => {
+  it('uses status only for row tone and does not render a status column', async () => {
     const cases: Array<{ status: VacancyStatus; tone: string | null }> = [
       { status: 'c5min', tone: 'new-strong' },
       { status: 'c1h', tone: 'new-medium' },
@@ -152,7 +187,7 @@ describe('VacancyTable', () => {
       status,
     }));
 
-    render(<VacancyTable items={items} now={now} />);
+    await renderTable(<VacancyTable items={items} now={now} />);
 
     expect(screen.queryByRole('columnheader', { name: 'Статус' })).not.toBeInTheDocument();
     expect(screen.queryByText('Новая')).not.toBeInTheDocument();
@@ -168,7 +203,7 @@ describe('VacancyTable', () => {
     }
   });
 
-  it('renders novelty from the API and leaves a null novelty empty', () => {
+  it('renders novelty from the API and leaves a null novelty empty', async () => {
     const items = [
       vacancy({ title: 'Novelty H', novelty: 'H' }),
       vacancy({
@@ -179,13 +214,13 @@ describe('VacancyTable', () => {
       }),
     ];
 
-    render(<VacancyTable items={items} now={now} />);
+    await renderTable(<VacancyTable items={items} now={now} />);
 
     expect(within(rowFor('Novelty H')).getAllByRole('cell')[1]).toHaveTextContent('H');
     expect(within(rowFor('Novelty empty')).getAllByRole('cell')[1].textContent).toBe('');
   });
 
-  it('selects the highest-priority format and ignores unknown codes', () => {
+  it('selects the highest-priority format and ignores unknown codes', async () => {
     const items = [
       vacancy({ title: 'Remote wins', workFormats: ['HYBRID', 'ON_SITE', 'REMOTE'] }),
       vacancy({
@@ -208,7 +243,7 @@ describe('VacancyTable', () => {
       }),
     ];
 
-    render(<VacancyTable items={items} now={now} />);
+    await renderTable(<VacancyTable items={items} now={now} />);
 
     expect(within(rowFor('Remote wins')).getAllByRole('cell')[6]).toHaveTextContent('REMOTE');
     expect(within(rowFor('Hybrid wins')).getAllByRole('cell')[6]).toHaveTextContent('HYBRID');
@@ -216,16 +251,36 @@ describe('VacancyTable', () => {
     expect(within(rowFor('No formats')).getAllByRole('cell')[6]).toHaveTextContent('—');
   });
 
-  it('links to the original vacancy and falls back to a placeholder title', () => {
-    render(<VacancyTable items={[vacancy({ title: null })]} now={now} />);
+  it('links the title to the card and provides a separate original link', async () => {
+    await renderTable(<VacancyTable items={[vacancy()]} now={now} />);
 
-    const link = screen.getByRole('link', { name: 'Без названия' });
-    expect(link).toHaveAttribute('href', baseVacancy.externalUrl);
-    expect(link).toHaveAttribute('target', '_blank');
+    const titleLink = screen.getByRole('link', { name: 'Frontend developer' });
+    expect(titleLink).toHaveAttribute('href', `/vacancies/${baseVacancy.id}`);
+    expect(titleLink).not.toHaveAttribute('target');
+
+    const original = screen.getByRole('link', { name: 'Открыть на hh.ru' });
+    expect(original).toHaveAttribute('href', baseVacancy.externalUrl);
+    expect(original).toHaveAttribute('target', '_blank');
+    expect(original).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(titleLink.contains(original)).toBe(false);
+    expect(original.contains(titleLink)).toBe(false);
+    expect(within(rowFor('Frontend developer')).getAllByRole('link')).toHaveLength(2);
   });
 
-  it('hides secondary columns below lg and gives the title its own mobile line', () => {
-    render(<VacancyTable items={[vacancy()]} now={now} />);
+  it('falls back to a placeholder title and keeps the separate original link', async () => {
+    await renderTable(<VacancyTable items={[vacancy({ title: null })]} now={now} />);
+
+    const titleLink = screen.getByRole('link', { name: 'Без названия' });
+    expect(titleLink).toHaveAttribute('href', `/vacancies/${baseVacancy.id}`);
+    expect(titleLink).not.toHaveAttribute('target');
+
+    const original = screen.getByRole('link', { name: 'Открыть на hh.ru' });
+    expect(original).toHaveAttribute('href', baseVacancy.externalUrl);
+    expect(original).toHaveAttribute('target', '_blank');
+  });
+
+  it('hides secondary columns below lg and gives the title its own mobile line', async () => {
+    await renderTable(<VacancyTable items={[vacancy()]} now={now} />);
 
     const headers = screen.getAllByRole('columnheader');
     const hiddenHeaders = new Set([
@@ -263,10 +318,14 @@ describe('VacancyTable', () => {
       'max-lg:whitespace-normal',
       'max-lg:break-words',
     );
+    const original = within(cells[3]).getByRole('link', { name: 'Открыть на hh.ru' });
+    expect(original).toHaveAttribute('href', baseVacancy.externalUrl);
+    expect(within(cells[3]).getByRole('link', { name: 'Frontend developer' }))
+      .toHaveAttribute('href', `/vacancies/${baseVacancy.id}`);
   });
 
-  it('keeps the desktop columns in the DOM without duplicating mobile content', () => {
-    render(<VacancyTable items={[vacancy()]} now={now} />);
+  it('keeps the desktop columns in the DOM without duplicating mobile content', async () => {
+    await renderTable(<VacancyTable items={[vacancy()]} now={now} />);
 
     expect(screen.getByText('Acme')).toBeInTheDocument();
     expect(screen.getByText('Москва')).toBeInTheDocument();
@@ -274,6 +333,7 @@ describe('VacancyTable', () => {
     expect(screen.getAllByText('14')).toHaveLength(1);
     expect(screen.getAllByText('302')).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Frontend developer' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Открыть на hh.ru' })).toHaveLength(1);
   });
 });
 
@@ -300,10 +360,10 @@ describe('VacancyTable sections', () => {
     if (!(body instanceof HTMLElement)) {
       throw new Error(`tbody not found for section ${label}`);
     }
-    return within(body).getAllByRole('link').map((link) => link.textContent);
+    return titleLinksIn(body);
   }
 
-  it('renders non-empty sections in order and keeps one table with eleven columns', () => {
+  it('renders non-empty sections in order and keeps one table with eleven columns', async () => {
     const items = [
       sectionVacancy('Last hour', ago(30 * MINUTE_MS), { status: 'c5min' }),
       sectionVacancy('Today', iso(2026, 11, 20, 9, 0)),
@@ -311,7 +371,7 @@ describe('VacancyTable sections', () => {
       sectionVacancy('Undated', null),
     ];
 
-    render(<VacancyTable items={items} now={now} showSections />);
+    await renderTable(<VacancyTable items={items} now={now} showSections />);
 
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
       'За последний час',
@@ -330,14 +390,14 @@ describe('VacancyTable sections', () => {
     expect(within(rowFor('Last hour')).getAllByRole('cell')).toHaveLength(11);
   });
 
-  it('applies the 60-minute boundary and puts future dates into the last hour', () => {
+  it('applies the 60-minute boundary and puts future dates into the last hour', async () => {
     const items = [
       sectionVacancy('Future', ago(-5 * MINUTE_MS)),
       sectionVacancy('Just under an hour', ago(HOUR_MS - 1)),
       sectionVacancy('Exactly an hour', ago(HOUR_MS)),
     ];
 
-    render(<VacancyTable items={items} now={now} showSections />);
+    await renderTable(<VacancyTable items={items} now={now} showSections />);
 
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
       'За последний час',
@@ -347,8 +407,8 @@ describe('VacancyTable sections', () => {
     expect(linksInSection('За сегодня')).toEqual(['Exactly an hour']);
   });
 
-  it('hides empty sections', () => {
-    render(
+  it('hides empty sections', async () => {
+    await renderTable(
       <VacancyTable
         items={[sectionVacancy('Today only', iso(2026, 11, 20, 9, 0))]}
         now={now}
@@ -363,17 +423,17 @@ describe('VacancyTable sections', () => {
     expect(screen.queryByRole('rowheader', { name: 'Все остальные' })).not.toBeInTheDocument();
   });
 
-  it('keeps API order and repeats a header when sections alternate', () => {
+  it('keeps API order and repeats a header when sections alternate', async () => {
     const items = [
       sectionVacancy('First', ago(30 * MINUTE_MS)),
       sectionVacancy('Second', iso(2026, 11, 20, 9, 0)),
       sectionVacancy('Third', ago(10 * MINUTE_MS)),
     ];
 
-    render(<VacancyTable items={items} now={now} showSections />);
+    await renderTable(<VacancyTable items={items} now={now} showSections />);
 
     expect(
-      within(screen.getByRole('table')).getAllByRole('link').map((link) => link.textContent),
+      titleLinksIn(screen.getByRole('table')),
     ).toEqual(['First', 'Second', 'Third']);
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
       'За последний час',
@@ -382,13 +442,13 @@ describe('VacancyTable sections', () => {
     ]);
   });
 
-  it('starts a section on a page that continues the same section', () => {
+  it('starts a section on a page that continues the same section', async () => {
     const items = [
       sectionVacancy('Later today', iso(2026, 11, 20, 9, 30)),
       sectionVacancy('Earlier today', iso(2026, 11, 20, 8, 0)),
     ];
 
-    render(<VacancyTable items={items} now={now} showSections />);
+    await renderTable(<VacancyTable items={items} now={now} showSections />);
 
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
       'За сегодня',
@@ -396,7 +456,7 @@ describe('VacancyTable sections', () => {
     expect(linksInSection('За сегодня')).toEqual(['Later today', 'Earlier today']);
   });
 
-  it('groups only by publishedAt and ignores other dates and status', () => {
+  it('groups only by publishedAt and ignores other dates and status', async () => {
     const publishedAt = iso(2026, 11, 20, 9, 0);
     const items = [
       sectionVacancy('Older other dates', publishedAt, {
@@ -413,7 +473,7 @@ describe('VacancyTable sections', () => {
       }),
     ];
 
-    render(<VacancyTable items={items} now={now} showSections />);
+    await renderTable(<VacancyTable items={items} now={now} showSections />);
 
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
       'За сегодня',
@@ -421,8 +481,8 @@ describe('VacancyTable sections', () => {
     expect(linksInSection('За сегодня')).toEqual(['Older other dates', 'Fresh other dates']);
   });
 
-  it('spans section headers on mobile without changing the compact rows', () => {
-    render(
+  it('spans section headers on mobile without changing the compact rows', async () => {
+    await renderTable(
       <VacancyTable
         items={[sectionVacancy('Fresh', ago(30 * MINUTE_MS))]}
         now={now}
@@ -443,8 +503,8 @@ describe('VacancyTable sections', () => {
     expect(rowFor('Fresh')).toHaveClass('max-lg:flex', 'max-lg:flex-wrap');
   });
 
-  it('does not render sections unless enabled', () => {
-    render(
+  it('does not render sections unless enabled', async () => {
+    await renderTable(
       <VacancyTable
         items={[
           sectionVacancy('Fresh', ago(30 * MINUTE_MS)),

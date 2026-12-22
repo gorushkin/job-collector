@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { count, desc, sql, type SQL } from 'drizzle-orm';
+import { count, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
 import { getVacancyNovelty, type VacancyNovelty } from './vacancy-novelty.js';
@@ -22,6 +22,37 @@ export interface VacancyPage {
   total: number;
   page: number;
   limit: number;
+}
+
+const publicVacancySelection = {
+  id: vacancies.id,
+  source: vacancies.source,
+  externalId: vacancies.externalId,
+  title: vacancies.title,
+  externalUrl: vacancies.externalUrl,
+  employerName: vacancies.employerName,
+  salaryText: vacancies.salaryText,
+  location: vacancies.location,
+  workFormats: vacancies.workFormats,
+  publishedAt: vacancies.publishedAt,
+  sourceCreatedAt: vacancies.sourceCreatedAt,
+  lastChangedAt: vacancies.lastChangedAt,
+  responsesCount: vacancies.responsesCount,
+  totalResponsesCount: vacancies.totalResponsesCount,
+  firstSeenAt: vacancies.firstSeenAt,
+  lastSeenAt: vacancies.lastSeenAt,
+  createdAt: vacancies.createdAt,
+  updatedAt: vacancies.updatedAt,
+} as const;
+
+type PublicVacancyRow = Pick<Vacancy, keyof typeof publicVacancySelection>;
+
+function toCatalogVacancy(vacancy: PublicVacancyRow, now: Date): CatalogVacancy {
+  return {
+    ...vacancy,
+    status: getVacancyStatus(vacancy, now),
+    novelty: getVacancyNovelty(vacancy),
+  };
 }
 
 function countWhere(condition: SQL): SQL<number> {
@@ -55,26 +86,7 @@ export class VacanciesService {
   async list({ page, limit }: CatalogQuery): Promise<VacancyPage> {
     const [items, totalRows] = await Promise.all([
       this.database.db
-        .select({
-          id: vacancies.id,
-          source: vacancies.source,
-          externalId: vacancies.externalId,
-          title: vacancies.title,
-          externalUrl: vacancies.externalUrl,
-          employerName: vacancies.employerName,
-          salaryText: vacancies.salaryText,
-          location: vacancies.location,
-          workFormats: vacancies.workFormats,
-          publishedAt: vacancies.publishedAt,
-          sourceCreatedAt: vacancies.sourceCreatedAt,
-          lastChangedAt: vacancies.lastChangedAt,
-          responsesCount: vacancies.responsesCount,
-          totalResponsesCount: vacancies.totalResponsesCount,
-          firstSeenAt: vacancies.firstSeenAt,
-          lastSeenAt: vacancies.lastSeenAt,
-          createdAt: vacancies.createdAt,
-          updatedAt: vacancies.updatedAt,
-        })
+        .select(publicVacancySelection)
         .from(vacancies)
         .orderBy(sql`${vacancies.publishedAt} desc nulls last`, desc(vacancies.id))
         .limit(limit)
@@ -84,14 +96,20 @@ export class VacanciesService {
 
     const now = new Date();
     return {
-      items: items.map((item) => ({
-        ...item,
-        status: getVacancyStatus(item, now),
-        novelty: getVacancyNovelty(item),
-      })),
+      items: items.map((item) => toCatalogVacancy(item, now)),
       total: totalRows[0]?.total ?? 0,
       page,
       limit,
     };
+  }
+
+  async findById(id: string): Promise<CatalogVacancy | null> {
+    const [item] = await this.database.db
+      .select(publicVacancySelection)
+      .from(vacancies)
+      .where(eq(vacancies.id, id))
+      .limit(1);
+
+    return item === undefined ? null : toCatalogVacancy(item, new Date());
   }
 }

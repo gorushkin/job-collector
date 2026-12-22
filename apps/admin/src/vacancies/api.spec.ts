@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/setup';
-import { listVacancies, VACANCIES_PAGE_SIZE, type VacancyPage } from './api';
+import { getVacancy, listVacancies, VACANCIES_PAGE_SIZE, type VacancyPage } from './api';
 
 const page: VacancyPage = {
   items: [
@@ -58,5 +58,29 @@ describe('vacancy catalog HTTP client', () => {
       message: 'Invalid catalog query',
       details: { errorCode: 'INVALID_CATALOG_QUERY' },
     });
+  });
+
+  it('requests one vacancy by id and returns it', async () => {
+    const vacancy = page.items[0];
+    server.use(http.get('/api/v1/vacancies/:id', ({ params }) => {
+      expect(params.id).toBe(vacancy.id);
+      return HttpResponse.json(vacancy);
+    }));
+
+    await expect(getVacancy(vacancy.id)).resolves.toEqual(vacancy);
+  });
+
+  it('preserves detail errors', async () => {
+    server.use(http.get('/api/v1/vacancies/:id', () => HttpResponse.json({
+      errorCode: 'VACANCY_NOT_FOUND',
+      message: 'Vacancy not found',
+    }, { status: 404 })));
+
+    await expect(getVacancy('00000000-0000-4000-8000-000000000001')).rejects
+      .toMatchObject({
+        status: 404,
+        message: 'Vacancy not found',
+        details: { errorCode: 'VACANCY_NOT_FOUND' },
+      });
   });
 });

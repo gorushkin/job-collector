@@ -11,7 +11,7 @@ import { ApiKeyGuard } from '../auth/api-key.guard.js';
 import { CollectorConfigService } from '../config/collector-config.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies } from '../db/schema.js';
-import { vacancyPageResponseSchema } from './vacancy.openapi.js';
+import { vacancyPageResponseSchema, vacancyResponseSchema } from './vacancy.openapi.js';
 import { vacancyStatsResponseSchema } from './vacancy-stats.openapi.js';
 import { VacanciesController } from './vacancies.controller.js';
 import { VacanciesService } from './vacancies.service.js';
@@ -222,6 +222,70 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     expect(item.status).toBe('old');
     expect(item).not.toHaveProperty('sourceData');
     expect(item).not.toHaveProperty('changeKind');
+  });
+
+  it('returns a single vacancy by id with computed fields and without sourceData', async () => {
+    const now = Date.now();
+    const minute = 60_000;
+    const day = 24 * 60 * minute;
+    const inserted = values({
+      id: '00000000-0000-4000-8000-000000000005',
+      title: 'Detailed vacancy',
+      sourceData: { vacancyId: 123, nested: { ok: true } },
+      publishedAt: new Date(now - 3 * day),
+      sourceCreatedAt: new Date(now - 30 * minute),
+      lastChangedAt: new Date(now - 2 * day),
+      responsesCount: 14,
+      totalResponsesCount: 302,
+      workFormats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
+    });
+    await db.insert(vacancies).values(inserted);
+
+    const response = await api().get(`/api/v1/vacancies/${inserted.id}`).expect(200);
+
+    expect(vacancyResponseSchema.safeParse(response.body).success).toBe(true);
+    expect(response.body).toMatchObject({
+      id: inserted.id,
+      title: 'Detailed vacancy',
+      responsesCount: 14,
+      totalResponsesCount: 302,
+      workFormats: ['ON_SITE', 'REMOTE', 'NEW_FORMAT'],
+      status: 'c1h',
+      novelty: 'W',
+    });
+    expect(response.body).not.toHaveProperty('sourceData');
+    expect(response.body).not.toHaveProperty('changeKind');
+  });
+
+  it('rejects an invalid vacancy id', async () => {
+    const response = await api().get('/api/v1/vacancies/not-a-uuid').expect(400);
+
+    expect(response.body).toMatchObject({
+      errorCode: 'INVALID_VACANCY_ID',
+      message: 'Invalid vacancy id',
+    });
+    expect(response.body.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'id' })]),
+    );
+  });
+
+  it('returns 404 for an unknown vacancy id', async () => {
+    const response = await api()
+      .get('/api/v1/vacancies/00000000-0000-4000-8000-000000000000')
+      .expect(404);
+
+    expect(response.body).toMatchObject({
+      errorCode: 'VACANCY_NOT_FOUND',
+      message: 'Vacancy not found',
+    });
+  });
+
+  it('requires the API key for the vacancy detail route', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    await request(server).get(`/api/v1/vacancies/${id}`).expect(401);
+    await request(server).get(`/api/v1/vacancies/${id}`)
+      .set('Authorization', 'Bearer wrong')
+      .expect(401);
   });
 
   it('computes novelty from publishedAt and lastChangedAt', async () => {

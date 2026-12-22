@@ -103,8 +103,12 @@ describe('vacancy catalog page', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Загрузка вакансий');
 
     const link = await screen.findByRole('link', { name: exampleTitle });
-    expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
-    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('href', `/vacancies/${exampleVacancy.id}`);
+    expect(link).not.toHaveAttribute('target');
+    const original = screen.getByRole('link', { name: 'Открыть на hh.ru' });
+    expect(original).toHaveAttribute('href', exampleVacancy.externalUrl);
+    expect(original).toHaveAttribute('target', '_blank');
+    expect(original).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.getByRole('columnheader', { name: 'Дата' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Новизна' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Прошло' })).toBeInTheDocument();
@@ -219,7 +223,9 @@ describe('vacancy catalog page', () => {
     renderApp(['/vacancies']);
     const link = await screen.findByRole('link', { name: 'Без названия' });
 
-    expect(link).toHaveAttribute('href', exampleVacancy.externalUrl);
+    expect(link).toHaveAttribute('href', `/vacancies/${exampleVacancy.id}`);
+    expect(screen.getByRole('link', { name: 'Открыть на hh.ru' }))
+      .toHaveAttribute('href', exampleVacancy.externalUrl);
     expect(screen.getAllByText('—')).toHaveLength(5);
   });
 
@@ -424,6 +430,59 @@ describe('vacancy catalog page', () => {
     expect(router.state.location.pathname).toBe('/vacancies');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(detailRequests).toBe(0);
+  });
+
+  it('keeps the catalog open when the original vacancy link is activated', async () => {
+    let detailRequests = 0;
+    server.use(
+      http.get('/api/v1/vacancies', () => HttpResponse.json(pageResponse())),
+      http.get('/api/v1/vacancies/:id', () => {
+        detailRequests += 1;
+        return HttpResponse.json({});
+      }),
+    );
+
+    const { router } = renderApp(['/vacancies']);
+    const external = await screen.findByRole('link', { name: 'Открыть на hh.ru' });
+    await userEvent.click(external);
+
+    expect(external).toHaveAttribute('target', '_blank');
+    expect(router.state.location.pathname).toBe('/vacancies');
+    expect(detailRequests).toBe(0);
+  });
+
+  it('opens the vacancy card from its title and returns to the same catalog page', async () => {
+    let detailRequests = 0;
+    server.use(
+      http.get('/api/v1/vacancies', ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page'));
+        return HttpResponse.json(pageResponse({
+          items: [vacancy({ title: exampleTitle })],
+          total: 40,
+          page,
+        }));
+      }),
+      http.get('/api/v1/vacancies/:id', () => {
+        detailRequests += 1;
+        return HttpResponse.json(exampleVacancy);
+      }),
+    );
+
+    const { router } = renderApp(['/vacancies?page=2']);
+    await userEvent.click(await screen.findByRole('link', { name: exampleTitle }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/vacancies/${exampleVacancy.id}`);
+    });
+    expect(await screen.findByRole('heading', { name: exampleTitle })).toBeInTheDocument();
+    expect(detailRequests).toBe(1);
+
+    await act(async () => {
+      router.history.back();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/vacancies'));
+    expect(router.state.location.href).toContain('page=2');
+    expect(await screen.findByRole('link', { name: exampleTitle })).toBeInTheDocument();
   });
 
   it('refreshes the first page every minute through Collector API', async () => {
