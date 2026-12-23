@@ -3,6 +3,7 @@ import type { SchemaObject } from '@nestjs/swagger';
 import { VACANCY_STATUSES } from './vacancy-status.js';
 import { VACANCY_NOVELTY_VALUES } from './vacancy-novelty.js';
 import { vacancyPublicFieldSchemas } from './vacancy-public.js';
+import { VACANCY_CATALOG_SORTS } from './vacancy.validation.js';
 
 export const vacancyResponseSchema = z.strictObject({
   ...vacancyPublicFieldSchemas,
@@ -36,6 +37,12 @@ export const catalogLimitQueryOpenApiSchema: SchemaObject = {
   minimum: 1,
   maximum: 100,
   default: 20,
+};
+
+export const catalogSortQueryOpenApiSchema: SchemaObject = {
+  type: 'string',
+  enum: [...VACANCY_CATALOG_SORTS],
+  default: 'publishedAt',
 };
 
 export const invalidCatalogQueryErrorOpenApiSchema: SchemaObject = {

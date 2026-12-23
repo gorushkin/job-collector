@@ -481,6 +481,72 @@ describe('VacancyTable sections', () => {
     expect(linksInSection('За сегодня')).toEqual(['Older other dates', 'Fresh other dates']);
   });
 
+  it('groups by lastChangedAt when Update is active', async () => {
+    const items = [
+      sectionVacancy('Changed now', iso(2026, 11, 19, 9, 0), {
+        publishedAt: iso(2026, 11, 20, 9, 0),
+        lastChangedAt: ago(30 * MINUTE_MS),
+        sourceCreatedAt: iso(2026, 11, 1, 0, 0),
+      }),
+      sectionVacancy('Changed today', iso(2026, 11, 20, 9, 0), {
+        publishedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: iso(2026, 11, 20, 9, 0),
+        sourceCreatedAt: iso(2026, 11, 1, 0, 0),
+      }),
+      sectionVacancy('Changed earlier', iso(2026, 11, 20, 9, 0), {
+        publishedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: iso(2026, 11, 19, 23, 0),
+        sourceCreatedAt: ago(5 * MINUTE_MS),
+      }),
+    ];
+
+    await renderTable(
+      <VacancyTable items={items} now={now} showSections sectionField="lastChangedAt" />,
+    );
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+      'Все остальные',
+    ]);
+    expect(linksInSection('За последний час')).toEqual(['Changed now']);
+    expect(linksInSection('За сегодня')).toEqual(['Changed today']);
+    expect(linksInSection('Все остальные')).toEqual(['Changed earlier']);
+  });
+
+  it('groups by sourceCreatedAt when Create is active', async () => {
+    const items = [
+      sectionVacancy('Created now', iso(2026, 11, 19, 9, 0), {
+        publishedAt: iso(2026, 11, 20, 9, 0),
+        lastChangedAt: ago(5 * MINUTE_MS),
+        sourceCreatedAt: ago(30 * MINUTE_MS),
+      }),
+      sectionVacancy('Created today', iso(2026, 11, 20, 9, 0), {
+        publishedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: ago(5 * MINUTE_MS),
+        sourceCreatedAt: iso(2026, 11, 20, 9, 0),
+      }),
+      sectionVacancy('Created earlier', iso(2026, 11, 20, 9, 0), {
+        publishedAt: ago(5 * MINUTE_MS),
+        lastChangedAt: ago(5 * MINUTE_MS),
+        sourceCreatedAt: iso(2026, 11, 19, 23, 0),
+      }),
+    ];
+
+    await renderTable(
+      <VacancyTable items={items} now={now} showSections sectionField="sourceCreatedAt" />,
+    );
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      'За последний час',
+      'За сегодня',
+      'Все остальные',
+    ]);
+    expect(linksInSection('За последний час')).toEqual(['Created now']);
+    expect(linksInSection('За сегодня')).toEqual(['Created today']);
+    expect(linksInSection('Все остальные')).toEqual(['Created earlier']);
+  });
+
   it('spans section headers on mobile without changing the compact rows', async () => {
     await renderTable(
       <VacancyTable

@@ -9,7 +9,7 @@ import {
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Link } from '@tanstack/react-router';
-import type { Vacancy } from './api';
+import type { Vacancy, VacancySort } from './api';
 import { formatVacancyDate, formatVacancyElapsed } from './date';
 import {
   getVacancySection,
@@ -23,6 +23,7 @@ interface VacancyTableProps {
   items: Vacancy[];
   now?: Date;
   showSections?: boolean;
+  sectionField?: VacancySort;
 }
 
 const hiddenOnMobile = 'hidden lg:table-cell';
@@ -35,10 +36,14 @@ interface VacancySectionRun {
   items: Vacancy[];
 }
 
-function buildSectionRuns(items: Vacancy[], now: Date): VacancySectionRun[] {
+function buildSectionRuns(
+  items: Vacancy[],
+  now: Date,
+  sectionField: VacancySort,
+): VacancySectionRun[] {
   const runs: VacancySectionRun[] = [];
   for (const vacancy of items) {
-    const section = getVacancySection(vacancy.publishedAt, now);
+    const section = getVacancySection(vacancy[sectionField], now);
     const current = runs[runs.length - 1];
     if (current?.section === section) {
       current.items.push(vacancy);
@@ -49,7 +54,12 @@ function buildSectionRuns(items: Vacancy[], now: Date): VacancySectionRun[] {
   return runs;
 }
 
-export function VacancyTable({ items, now, showSections = false }: VacancyTableProps) {
+export function VacancyTable({
+  items,
+  now,
+  showSections = false,
+  sectionField = 'publishedAt',
+}: VacancyTableProps) {
   const currentTime = now ?? new Date();
 
   function renderRow(vacancy: Vacancy) {
@@ -183,7 +193,7 @@ export function VacancyTable({ items, now, showSections = false }: VacancyTableP
           </TableRow>
         </TableHeader>
         {showSections ? (
-          buildSectionRuns(items, currentTime).map((run, index) => (
+          buildSectionRuns(items, currentTime, sectionField).map((run, index) => (
             <TableBody
               key={`${run.section}-${index}`}
               role="rowgroup"

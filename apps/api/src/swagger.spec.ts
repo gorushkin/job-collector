@@ -234,6 +234,16 @@ describe('OpenAPI operations', () => {
         required: false,
         schema: expect.objectContaining({ type: 'integer', minimum: 1, maximum: 100, default: 20 }),
       }),
+      expect.objectContaining({
+        name: 'sort',
+        in: 'query',
+        required: false,
+        schema: expect.objectContaining({
+          type: 'string',
+          enum: ['publishedAt', 'lastChangedAt', 'sourceCreatedAt'],
+          default: 'publishedAt',
+        }),
+      }),
     ]));
     const catalogPage = catalog.get.responses['200'].content['application/json'].schema;
     expect(catalogPage.required).toEqual(['items', 'total', 'page', 'limit']);

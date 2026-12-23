@@ -12,6 +12,7 @@ import {
   type VacancyStatus,
 } from './api';
 import { formatVacancyDate } from './date';
+import { VACANCY_SORT_STORAGE_KEY } from './sort';
 
 const exampleTitle = 'Frontend developer';
 const now = new Date(2026, 11, 20, 12, 0);
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.localStorage.removeItem(VACANCY_SORT_STORAGE_KEY);
 });
 
 const exampleVacancy: Vacancy = {
@@ -194,6 +196,81 @@ describe('vacancy catalog page', () => {
     ]);
     expect(requestedPages).toEqual(['1']);
     expect(screen.getByText('Страница 1 из 1')).toBeInTheDocument();
+  });
+
+  it('sorts by Add by default and shows the other sorts in order', async () => {
+    const requestedSorts: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      requestedSorts.push(new URL(request.url).searchParams.get('sort'));
+      return HttpResponse.json(pageResponse());
+    }));
+
+    renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleTitle });
+
+    expect(requestedSorts).toEqual(['publishedAt']);
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)
+      .filter((text) => text === 'Add' || text === 'Update' || text === 'Create'))
+      .toEqual(['Update', 'Create']);
+  });
+
+  it('switches sort, stores it, hides the active button and resets to the first page', async () => {
+    const requests: Array<{ page: string | null; sort: string | null }> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const url = new URL(request.url);
+      const page = url.searchParams.get('page');
+      const sort = url.searchParams.get('sort');
+      requests.push({ page, sort });
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Page ${page} ${sort}` })],
+        total: 40,
+        page: Number(page),
+      }));
+    }));
+
+    const { router } = renderApp(['/vacancies?page=2']);
+    expect(await screen.findByRole('link', { name: 'Page 2 publishedAt' }))
+      .toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByRole('link', { name: 'Page 1 sourceCreatedAt' }))
+      .toBeInTheDocument();
+    expect(router.state.location.href).toContain('page=1');
+    expect(router.state.location.href).not.toContain('sort');
+    expect(window.localStorage.getItem(VACANCY_SORT_STORAGE_KEY)).toBe('sourceCreatedAt');
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
+    expect(requests).toEqual([
+      { page: '2', sort: 'publishedAt' },
+      { page: '1', sort: 'sourceCreatedAt' },
+    ]);
+  });
+
+  it('restores the saved sort and falls back to Add for an unknown value', async () => {
+    const requestedSorts: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      requestedSorts.push(new URL(request.url).searchParams.get('sort'));
+      return HttpResponse.json(pageResponse());
+    }));
+
+    window.localStorage.setItem(VACANCY_SORT_STORAGE_KEY, 'lastChangedAt');
+    const saved = renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleTitle });
+    expect(screen.getAllByRole('button').map((button) => button.textContent)
+      .filter((text) => text === 'Add' || text === 'Update' || text === 'Create'))
+      .toEqual(['Add', 'Create']);
+    saved.unmount();
+
+    window.localStorage.setItem(VACANCY_SORT_STORAGE_KEY, 'createdAt');
+    renderApp(['/vacancies']);
+    await screen.findByRole('link', { name: exampleTitle });
+    expect(screen.getAllByRole('button').map((button) => button.textContent)
+      .filter((text) => text === 'Add' || text === 'Update' || text === 'Create'))
+      .toEqual(['Update', 'Create']);
+    expect(requestedSorts).toEqual(['lastChangedAt', 'publishedAt']);
   });
 
   it('shows absence markers for nullable vacancy fields', async () => {
@@ -514,6 +591,35 @@ describe('vacancy catalog page', () => {
     expect(screen.getByRole('button', { name: 'Обновлено: 12:01' })).toBeInTheDocument();
     expect(attempts).toBe(2);
     expect(searchRequests).toBe(0);
+  });
+
+  it('uses the active sort for polling and manual refresh', async () => {
+    const requestedSorts: Array<string | null> = [];
+    server.use(http.get('/api/v1/vacancies', ({ request }) => {
+      const sort = new URL(request.url).searchParams.get('sort');
+      requestedSorts.push(sort);
+      return HttpResponse.json(pageResponse({
+        items: [vacancy({ title: `Sort ${sort} ${requestedSorts.length}` })],
+      }));
+    }));
+    window.localStorage.setItem(VACANCY_SORT_STORAGE_KEY, 'sourceCreatedAt');
+
+    renderApp(['/vacancies']);
+    expect(await screen.findByRole('link', { name: 'Sort sourceCreatedAt 1' }))
+      .toBeInTheDocument();
+
+    await advancePoll();
+    expect(await screen.findByRole('link', { name: 'Sort sourceCreatedAt 2' }))
+      .toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Обновлено: / }));
+    expect(await screen.findByRole('link', { name: 'Sort sourceCreatedAt 3' }))
+      .toBeInTheDocument();
+    expect(requestedSorts).toEqual([
+      'sourceCreatedAt',
+      'sourceCreatedAt',
+      'sourceCreatedAt',
+    ]);
   });
 
   it('does not poll pages after the first and resumes polling on return', async () => {

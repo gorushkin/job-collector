@@ -148,6 +148,11 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     expect(third.body).toMatchObject({ page: 3, limit: 2, total: 5 });
     expect(third.body.items).toHaveLength(1);
     expect(third.body.items[0].title).toBe('Undated');
+
+    const explicit = await api().get('/api/v1/vacancies?sort=publishedAt').expect(200);
+    expect(explicit.body.items.map((item: { title: string }) => item.title)).toEqual(
+      first.body.items.map((item: { title: string }) => item.title),
+    );
   });
 
   it('orders equal publishedAt by id descending and keeps a re-seen vacancy in place', async () => {
@@ -191,6 +196,196 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
       'First published',
       'Second published',
     ]);
+  });
+
+  it('orders by lastChangedAt descending with nulls last, id tie-break and pagination', async () => {
+    const sharedChangedAt = new Date('2026-06-03T00:00:00.000Z');
+    await db.insert(vacancies).values([
+      values({
+        id: '00000000-0000-4000-8000-000000000011',
+        title: 'Tie lower id',
+        publishedAt: new Date('2026-06-20T00:00:00.000Z'),
+        lastChangedAt: sharedChangedAt,
+        sourceCreatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000012',
+        title: 'Tie higher id',
+        publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+        lastChangedAt: sharedChangedAt,
+        sourceCreatedAt: new Date('2026-06-20T00:00:00.000Z'),
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000013',
+        title: 'Changed newest',
+        publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-05T00:00:00.000Z'),
+        sourceCreatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000014',
+        title: 'No change date',
+        publishedAt: new Date('2026-06-20T00:00:00.000Z'),
+        lastChangedAt: null,
+        sourceCreatedAt: new Date('2026-06-20T00:00:00.000Z'),
+      }),
+    ]);
+
+    const first = await api().get('/api/v1/vacancies?sort=lastChangedAt&limit=2').expect(200);
+    expect(vacancyPageResponseSchema.safeParse(first.body).success).toBe(true);
+    expect(first.body).toMatchObject({ page: 1, limit: 2, total: 4 });
+    expect(first.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Changed newest',
+      'Tie higher id',
+    ]);
+
+    const second = await api()
+      .get('/api/v1/vacancies?sort=lastChangedAt&page=2&limit=2')
+      .expect(200);
+    expect(second.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Tie lower id',
+      'No change date',
+    ]);
+  });
+
+  it('orders by sourceCreatedAt descending with nulls last and id tie-break', async () => {
+    const sharedCreatedAt = new Date('2026-06-03T00:00:00.000Z');
+    await db.insert(vacancies).values([
+      values({
+        id: '00000000-0000-4000-8000-000000000021',
+        title: 'Tie lower id',
+        publishedAt: new Date('2026-06-20T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-20T00:00:00.000Z'),
+        sourceCreatedAt: sharedCreatedAt,
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000022',
+        title: 'Tie higher id',
+        publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-01T00:00:00.000Z'),
+        sourceCreatedAt: sharedCreatedAt,
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000023',
+        title: 'Created newest',
+        publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-01T00:00:00.000Z'),
+        sourceCreatedAt: new Date('2026-06-05T00:00:00.000Z'),
+      }),
+      values({
+        id: '00000000-0000-4000-8000-000000000024',
+        title: 'No creation date',
+        publishedAt: new Date('2026-06-20T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-20T00:00:00.000Z'),
+        sourceCreatedAt: null,
+      }),
+    ]);
+
+    const response = await api().get('/api/v1/vacancies?sort=sourceCreatedAt').expect(200);
+    expect(vacancyPageResponseSchema.safeParse(response.body).success).toBe(true);
+    expect(response.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Created newest',
+      'Tie higher id',
+      'Tie lower id',
+      'No creation date',
+    ]);
+  });
+
+  it('keeps the lastChangedAt position stable until that date changes', async () => {
+    const unchanged = values({
+      id: '00000000-0000-4000-8000-000000000031',
+      title: 'Unchanged change date',
+      publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+      lastChangedAt: new Date('2026-06-03T00:00:00.000Z'),
+    });
+    const other = values({
+      id: '00000000-0000-4000-8000-000000000032',
+      title: 'Other',
+      publishedAt: new Date('2026-06-02T00:00:00.000Z'),
+      lastChangedAt: new Date('2026-06-02T00:00:00.000Z'),
+    });
+    await db.insert(vacancies).values([unchanged, other]);
+
+    await db.update(vacancies)
+      .set({ lastSeenAt: new Date('2026-12-31T00:00:00.000Z') })
+      .where(eq(vacancies.id, unchanged.id!));
+    const stable = await api().get('/api/v1/vacancies?sort=lastChangedAt').expect(200);
+    expect(stable.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Unchanged change date',
+      'Other',
+    ]);
+
+    await db.update(vacancies)
+      .set({ lastChangedAt: new Date('2026-06-01T00:00:00.000Z') })
+      .where(eq(vacancies.id, unchanged.id!));
+    const moved = await api().get('/api/v1/vacancies?sort=lastChangedAt').expect(200);
+    expect(moved.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Other',
+      'Unchanged change date',
+    ]);
+  });
+
+  it('keeps the sourceCreatedAt position stable until that date changes', async () => {
+    const unchanged = values({
+      id: '00000000-0000-4000-8000-000000000041',
+      title: 'Unchanged creation date',
+      publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+      sourceCreatedAt: new Date('2026-06-03T00:00:00.000Z'),
+    });
+    const other = values({
+      id: '00000000-0000-4000-8000-000000000042',
+      title: 'Other',
+      publishedAt: new Date('2026-06-02T00:00:00.000Z'),
+      sourceCreatedAt: new Date('2026-06-02T00:00:00.000Z'),
+    });
+    await db.insert(vacancies).values([unchanged, other]);
+
+    await db.update(vacancies)
+      .set({ lastSeenAt: new Date('2026-12-31T00:00:00.000Z') })
+      .where(eq(vacancies.id, unchanged.id!));
+    const stable = await api().get('/api/v1/vacancies?sort=sourceCreatedAt').expect(200);
+    expect(stable.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Unchanged creation date',
+      'Other',
+    ]);
+
+    await db.update(vacancies)
+      .set({ sourceCreatedAt: new Date('2026-06-01T00:00:00.000Z') })
+      .where(eq(vacancies.id, unchanged.id!));
+    const moved = await api().get('/api/v1/vacancies?sort=sourceCreatedAt').expect(200);
+    expect(moved.body.items.map((item: { title: string }) => item.title)).toEqual([
+      'Other',
+      'Unchanged creation date',
+    ]);
+  });
+
+  it('ignores processing dates for all three sorts', async () => {
+    await db.insert(vacancies).values([
+      values({
+        title: 'Connector dates newest',
+        publishedAt: new Date('2026-06-10T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-10T00:00:00.000Z'),
+        sourceCreatedAt: new Date('2026-06-10T00:00:00.000Z'),
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      }),
+      values({
+        title: 'Processing dates newest',
+        publishedAt: new Date('2026-06-01T00:00:00.000Z'),
+        lastChangedAt: new Date('2026-06-01T00:00:00.000Z'),
+        sourceCreatedAt: new Date('2026-06-01T00:00:00.000Z'),
+        createdAt: new Date('2026-12-31T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-31T00:00:00.000Z'),
+      }),
+    ]);
+
+    for (const sort of ['publishedAt', 'lastChangedAt', 'sourceCreatedAt']) {
+      const response = await api().get(`/api/v1/vacancies?sort=${sort}`).expect(200);
+      expect(response.body.items.map((item: { title: string }) => item.title)).toEqual([
+        'Connector dates newest',
+        'Processing dates newest',
+      ]);
+    }
   });
 
   it('returns expanded nullable fields and omits sourceData', async () => {
@@ -402,6 +597,9 @@ describe('vacancy catalog HTTP API with PostgreSQL', () => {
     ['/api/v1/vacancies?page=0', 'page'],
     ['/api/v1/vacancies?page=abc', 'page'],
     ['/api/v1/vacancies?limit=101', 'limit'],
+    ['/api/v1/vacancies?sort=createdAt', 'sort'],
+    ['/api/v1/vacancies?sort=updatedAt', 'sort'],
+    ['/api/v1/vacancies?sort=', 'sort'],
     ['/api/v1/vacancies?searchId=00000000-0000-4000-8000-000000000000', 'searchId'],
   ])('rejects invalid query %s', async (path, issuePath) => {
     const response = await api().get(path).expect(400);

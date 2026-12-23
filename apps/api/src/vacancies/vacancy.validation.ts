@@ -1,9 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 
+export const VACANCY_CATALOG_SORTS = [
+  'publishedAt',
+  'lastChangedAt',
+  'sourceCreatedAt',
+] as const;
+
+export type VacancyCatalogSort = (typeof VACANCY_CATALOG_SORTS)[number];
+
 export const catalogQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(VACANCY_CATALOG_SORTS).default('publishedAt'),
 });
 
 export type CatalogQuery = z.output<typeof catalogQuerySchema>;

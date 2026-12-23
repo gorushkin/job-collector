@@ -1,0 +1,2 @@
+CREATE INDEX "vacancies_last_changed_at_id_idx" ON "vacancies" USING btree ("last_changed_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "vacancies_source_created_at_id_idx" ON "vacancies" USING btree ("source_created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

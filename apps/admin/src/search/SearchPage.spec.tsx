@@ -7,6 +7,7 @@ import { renderApp } from '../test/renderApp';
 import type { SearchFilters } from '../searches/api';
 import type { Vacancy } from '../vacancies/api';
 import { formatVacancyDate } from '../vacancies/date';
+import { VACANCY_SORT_STORAGE_KEY } from '../vacancies/sort';
 import type { SearchPageResult } from './api';
 
 const exampleTitle = 'Frontend developer';
@@ -29,6 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.localStorage.removeItem(VACANCY_SORT_STORAGE_KEY);
 });
 
 const exampleVacancy: Vacancy = {
@@ -165,6 +167,29 @@ describe('interactive search page', () => {
 
     expect(await screen.findByText('Параметры поиска не заданы')).toBeInTheDocument();
     expect(calls).toBe(0);
+  });
+
+  it('does not show catalog sort controls or reorder results by a stored sort', async () => {
+    window.localStorage.setItem(VACANCY_SORT_STORAGE_KEY, 'sourceCreatedAt');
+    server.use(http.post('/api/v1/search', () => HttpResponse.json(searchResult({
+      items: [
+        vacancy({ title: 'First result' }),
+        vacancy({
+          id: '22222222-2222-4222-8222-222222222222',
+          externalId: 'external-2',
+          title: 'Second result',
+        }),
+      ],
+    }))));
+
+    renderApp(['/search?text=React']);
+    expect(await screen.findByRole('link', { name: 'First result' })).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+    expect(titleLinksIn(screen.getByRole('table'))).toEqual(['First result', 'Second result']);
+    expect(screen.queryByRole('rowheader')).not.toBeInTheDocument();
   });
 
   it('normalizes an invalid page and a single array value from the URL', async () => {

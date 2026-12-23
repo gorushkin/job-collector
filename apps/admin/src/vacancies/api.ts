@@ -2,6 +2,14 @@ import { request } from '../api/http';
 
 export const VACANCIES_PAGE_SIZE = 20;
 
+export const VACANCY_SORTS = [
+  'publishedAt',
+  'lastChangedAt',
+  'sourceCreatedAt',
+] as const;
+
+export type VacancySort = (typeof VACANCY_SORTS)[number];
+
 export const VACANCY_STATUSES = [
   'c5min',
   'c1h',
@@ -49,8 +57,16 @@ export interface VacancyPage {
   limit: number;
 }
 
-export const listVacancies = ({ page, limit }: { page: number; limit: number }) =>
-  request<VacancyPage>(`/api/v1/vacancies?page=${page}&limit=${limit}`);
+export const listVacancies = ({
+  page,
+  limit,
+  sort,
+}: {
+  page: number;
+  limit: number;
+  sort: VacancySort;
+}) =>
+  request<VacancyPage>(`/api/v1/vacancies?page=${page}&limit=${limit}&sort=${sort}`);
 
 export const getVacancy = (id: string) =>
   request<Vacancy>(`/api/v1/vacancies/${encodeURIComponent(id)}`);

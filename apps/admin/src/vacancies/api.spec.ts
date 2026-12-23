@@ -40,10 +40,12 @@ describe('vacancy catalog HTTP client', () => {
       const url = new URL(request.url);
       expect(url.searchParams.get('page')).toBe('2');
       expect(url.searchParams.get('limit')).toBe('10');
+      expect(url.searchParams.get('sort')).toBe('lastChangedAt');
       return HttpResponse.json(page);
     }));
 
-    await expect(listVacancies({ page: 2, limit: 10 })).resolves.toEqual(page);
+    await expect(listVacancies({ page: 2, limit: 10, sort: 'lastChangedAt' }))
+      .resolves.toEqual(page);
   });
 
   it('preserves the API status and validation details', async () => {
@@ -53,7 +55,7 @@ describe('vacancy catalog HTTP client', () => {
       issues: [{ path: 'page', message: 'Too small' }],
     }, { status: 400 })));
 
-    await expect(listVacancies({ page: 0, limit: 20 })).rejects.toMatchObject({
+    await expect(listVacancies({ page: 0, limit: 20, sort: 'publishedAt' })).rejects.toMatchObject({
       status: 400,
       message: 'Invalid catalog query',
       details: { errorCode: 'INVALID_CATALOG_QUERY' },

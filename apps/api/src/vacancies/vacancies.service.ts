@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { count, desc, eq, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { DatabaseService } from '../db/database.service.js';
 import { vacancies, type Vacancy } from '../db/schema.js';
 import { getVacancyNovelty, type VacancyNovelty } from './vacancy-novelty.js';
-import type { CatalogQuery } from './vacancy.validation.js';
+import type { CatalogQuery, VacancyCatalogSort } from './vacancy.validation.js';
 import {
   buildVacancyStats,
   VACANCY_STATS_WINDOWS,
@@ -47,6 +48,12 @@ const publicVacancySelection = {
 
 type PublicVacancyRow = Pick<Vacancy, keyof typeof publicVacancySelection>;
 
+const catalogSortColumns: Record<VacancyCatalogSort, AnyPgColumn> = {
+  publishedAt: vacancies.publishedAt,
+  lastChangedAt: vacancies.lastChangedAt,
+  sourceCreatedAt: vacancies.sourceCreatedAt,
+};
+
 function toCatalogVacancy(vacancy: PublicVacancyRow, now: Date): CatalogVacancy {
   return {
     ...vacancy,
@@ -83,12 +90,13 @@ export class VacanciesService {
     return buildVacancyStats(now, row as unknown as VacancyStatsAggregates);
   }
 
-  async list({ page, limit }: CatalogQuery): Promise<VacancyPage> {
+  async list({ page, limit, sort }: CatalogQuery): Promise<VacancyPage> {
+    const sortColumn = catalogSortColumns[sort];
     const [items, totalRows] = await Promise.all([
       this.database.db
         .select(publicVacancySelection)
         .from(vacancies)
-        .orderBy(sql`${vacancies.publishedAt} desc nulls last`, desc(vacancies.id))
+        .orderBy(sql`${sortColumn} desc nulls last`, desc(vacancies.id))
         .limit(limit)
         .offset((page - 1) * limit),
       this.database.db.select({ total: count() }).from(vacancies),

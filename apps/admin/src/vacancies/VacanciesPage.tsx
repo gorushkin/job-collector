@@ -1,9 +1,15 @@
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '../api/http';
-import { listVacancies, VACANCIES_PAGE_SIZE } from './api';
+import { listVacancies, VACANCIES_PAGE_SIZE, type VacancySort } from './api';
+import {
+  readVacancySort,
+  VACANCY_SORT_OPTIONS,
+  writeVacancySort,
+} from './sort';
 import { VacancyTable } from './VacancyTable';
 
 export const VACANCIES_POLL_INTERVAL_MS = 60_000;
@@ -45,12 +51,24 @@ function paginationItems(current: number, totalPages: number): PageItem[] {
 }
 
 export function VacanciesPage() {
-  const { page } = useSearch({ from: '/vacancies' });
+  const { page: urlPage } = useSearch({ from: '/vacancies' });
   const navigate = useNavigate({ from: '/vacancies' });
+  const [sort, setSort] = useState<VacancySort>(() => readVacancySort());
+  // Сброс страницы и смена сортировки должны попасть в один рендер,
+  // иначе уйдёт лишний запрос текущей страницы с новой сортировкой.
+  const [pageReset, setPageReset] = useState<number | null>(null);
+  const page = pageReset ?? urlPage;
   const isFirstPage = page === 1;
+
+  useEffect(() => {
+    if (pageReset !== null && urlPage === pageReset) {
+      setPageReset(null);
+    }
+  }, [pageReset, urlPage]);
+
   const catalogQuery = useQuery({
-    queryKey: ['vacancies', page],
-    queryFn: () => listVacancies({ page, limit: VACANCIES_PAGE_SIZE }),
+    queryKey: ['vacancies', page, sort],
+    queryFn: () => listVacancies({ page, limit: VACANCIES_PAGE_SIZE, sort }),
     refetchInterval: isFirstPage ? VACANCIES_POLL_INTERVAL_MS : false,
   });
   const lastUpdatedAt = catalogQuery.dataUpdatedAt;
@@ -64,7 +82,20 @@ export function VacanciesPage() {
       : 'Загрузка…';
 
   function goToPage(nextPage: number) {
+    setPageReset(null);
     void navigate({ search: { page: nextPage } });
+  }
+
+  function changeSort(nextSort: VacancySort) {
+    if (nextSort === sort) {
+      return;
+    }
+    writeVacancySort(nextSort);
+    if (page !== 1) {
+      setPageReset(1);
+      void navigate({ search: { page: 1 } });
+    }
+    setSort(nextSort);
   }
 
   let content;
@@ -117,7 +148,7 @@ export function VacanciesPage() {
     } else {
       content = (
         <>
-          <VacancyTable items={items} showSections />
+          <VacancyTable items={items} showSections sectionField={sort} />
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">Всего вакансий: {total}</p>
@@ -170,19 +201,31 @@ export function VacanciesPage() {
       <div>
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Вакансии</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Общий каталог собранных вакансий. Новые сверху.
+          Общий каталог собранных вакансий. Порядок зависит от выбранной сортировки.
         </p>
       </div>
-      {isFirstPage ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={catalogQuery.isFetching}
-          onClick={() => void catalogQuery.refetch()}
-        >
-          {statusLabel}
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {VACANCY_SORT_OPTIONS.filter((option) => option.value !== sort).map((option) => (
+          <Button
+            key={option.value}
+            variant="outline"
+            size="sm"
+            onClick={() => changeSort(option.value)}
+          >
+            {option.label}
+          </Button>
+        ))}
+        {isFirstPage ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={catalogQuery.isFetching}
+            onClick={() => void catalogQuery.refetch()}
+          >
+            {statusLabel}
+          </Button>
+        ) : null}
+      </div>
       {content}
     </>
   );

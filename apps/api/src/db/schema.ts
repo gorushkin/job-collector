@@ -61,6 +61,14 @@ export const vacancies = pgTable('vacancies', {
     table.publishedAt.desc().nullsLast(),
     table.id.desc(),
   ),
+  index('vacancies_last_changed_at_id_idx').on(
+    table.lastChangedAt.desc().nullsLast(),
+    table.id.desc(),
+  ),
+  index('vacancies_source_created_at_id_idx').on(
+    table.sourceCreatedAt.desc().nullsLast(),
+    table.id.desc(),
+  ),
   check('vacancies_responses_count_non_negative', sql`${table.responsesCount} >= 0`),
   check(
     'vacancies_total_responses_count_non_negative',

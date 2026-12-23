@@ -3,6 +3,7 @@ import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/
 import {
   catalogLimitQueryOpenApiSchema,
   catalogPageQueryOpenApiSchema,
+  catalogSortQueryOpenApiSchema,
   invalidCatalogQueryErrorOpenApiSchema,
   invalidVacancyIdErrorOpenApiSchema,
   vacancyPageResponseOpenApiSchema,
@@ -33,6 +34,12 @@ export class VacanciesController {
     required: false,
     description: 'Размер страницы от 1 до 100',
     schema: catalogLimitQueryOpenApiSchema,
+  })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    description: 'Поле сортировки каталога: publishedAt, lastChangedAt или sourceCreatedAt',
+    schema: catalogSortQueryOpenApiSchema,
   })
   @ApiResponse({ status: 200, schema: vacancyPageResponseOpenApiSchema })
   @ApiResponse({ status: 400, schema: invalidCatalogQueryErrorOpenApiSchema })

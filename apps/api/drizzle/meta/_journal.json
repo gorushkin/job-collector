@@ -50,6 +50,13 @@
       "when": 1797874401884,
       "tag": "0006_previous_exiles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798011817118,
+      "tag": "0007_uneven_black_panther",
+      "breakpoints": true
     }
   ]
 }
